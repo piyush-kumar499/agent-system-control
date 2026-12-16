@@ -1,0 +1,16 @@
+{
+  "name": "agent-system-control",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Edulari AI Instructor Agents - private control panel (Vercel)",
+  "scripts": {
+    "dev": "next dev -p 4100",
+    "build": "next build",
+    "start": "next start -p 4100"
+  },
+  "dependencies": {
+    "next": "^16.5.2",
+    "react": "^19",
+    "react-dom": "^19"
+  }
+}
