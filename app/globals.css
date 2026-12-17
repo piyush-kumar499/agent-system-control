@@ -183,6 +183,18 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 .office-room-sign { display: flex; flex-direction: column; align-items: center; font-weight: 700; }
 .office-room-sign span { font-size: 10px; color: var(--muted); font-weight: 400; }
 .office-hub-label { border-color: #7c6cf6; color: #c4b5fd; font-weight: 700; }
+.office-agent-chip {
+  display: flex; align-items: center; gap: 6px; cursor: pointer;
+  background: rgba(12, 18, 32, .94); border: 1px solid var(--line); border-radius: 999px;
+  padding: 3px 8px 3px 3px; color: var(--text); font-size: 11px; white-space: nowrap;
+}
+.office-agent-chip:hover { border-color: var(--accent); }
+.chip-avatar { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 800; background: #4f8cff; color: white; }
+.chip-dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+.office-agent-chip--working .chip-dot { background: #34d399; }
+.office-agent-chip--error .chip-dot { background: #f87171; }
+.office-agent-chip--waiting .chip-dot { background: #fbbf24; }
+.office-agent-chip--disabled { opacity: .5; }
 
 .office-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .office-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }

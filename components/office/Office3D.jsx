@@ -6,10 +6,11 @@
  * All models are self-hosted under /office-assets (MIT / CC0 — see credits).
  * Nothing is fetched from a third-party host at runtime.
  */
-import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Html, Lightformer, OrbitControls, useAnimations, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { STATE_COLORS, STATE_LABELS } from '@/lib/office';
 
 const ASSETS = '/office-assets';
@@ -54,7 +55,19 @@ function AgentAvatar({ agent, position, onAgent, reducedMotion }) {
   const ref = useRef();
   const group = useRef();
   const { scene, animations } = useGLTF(`${ASSETS}/characters/${avatarFor(agent.agentId)}.glb`);
-  const cloned = useMemo(() => brighten(scene.clone(true)), [scene]);
+  const cloned = useMemo(() => cloneSkinned(scene), [scene]);
+  useEffect(() => {
+    const box = new THREE.Box3().setFromObject(cloned);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const max = Math.max(size.x, size.y, size.z);
+    if (max > 0 && Number.isFinite(max)) {
+      const scale = 1.7 / max;
+      cloned.scale.setScalar(scale);
+      cloned.position.y = -box.min.y * scale;
+    }
+    cloned.updateMatrixWorld(true);
+  }, [cloned]);
   const { actions } = useAnimations(animations, ref);
   const arrived = useRef(reducedMotion);
   const t = useRef(0);
@@ -87,8 +100,21 @@ function AgentAvatar({ agent, position, onAgent, reducedMotion }) {
 
   return (
     <group ref={group} position={position} onClick={(e) => { e.stopPropagation(); onAgent(agent.agentId); }}>
-      <primitive object={cloned} ref={ref} scale={1.15} />
-      <mesh position={[0, 1.85, 0]} onClick={(e) => { e.stopPropagation(); onAgent(agent.agentId); }}>
+      <primitive object={cloned} ref={ref} />
+      {/* visible stylised body — the GLB may not dequantize on every renderer */}
+      <mesh position={[0, 0.5, 0]} castShadow>
+        <capsuleGeometry args={[0.36, 0.65, 6, 12]} />
+        <meshStandardMaterial color={STATE_COLORS[agent.state] || '#93a4bf'} emissive={STATE_COLORS[agent.state] || '#93a4bf'} emissiveIntensity={0.45} />
+      </mesh>
+      <mesh position={[0, 1.12, 0]} castShadow>
+        <sphereGeometry args={[0.22, 18, 18]} />
+        <meshStandardMaterial color="#f1d5b5" emissive="#f1d5b5" emissiveIntensity={0.3} />
+      </mesh>
+      <mesh position={[0, 0.62, 0.3]}>
+        <boxGeometry args={[0.34, 0.22, 0.04]} />
+        <meshStandardMaterial color="#0b1220" emissive={STATE_COLORS[agent.state] || '#4f8cff'} emissiveIntensity={agent.state === 'working' ? 1.1 : 0.3} />
+      </mesh>
+      <mesh position={[0, 1.5, 0]} onClick={(e) => { e.stopPropagation(); onAgent(agent.agentId); }}>
         <sphereGeometry args={[0.07, 12, 12]} />
         <meshBasicMaterial color={STATE_COLORS[agent.state] || STATE_COLORS.idle} />
       </mesh>
@@ -99,8 +125,12 @@ function AgentAvatar({ agent, position, onAgent, reducedMotion }) {
           </div>
         </Html>
       )}
-      <Html position={[0, 1.55, 0]} center distanceFactor={11}>
-        <button type="button" className="office-desk-tag" onClick={() => onAgent(agent.agentId)}>{agent.name}</button>
+      <Html position={[0, 2.35, 0]} center distanceFactor={11}>
+        <div className={`office-agent-chip office-agent-chip--${agent.state}`} onClick={() => onAgent(agent.agentId)}>
+          <span className="chip-avatar">{agent.name.slice(0, 1).toUpperCase()}</span>
+          <span className="chip-name">{agent.name}</span>
+          <span className="chip-dot" />
+        </div>
       </Html>
     </group>
   );
@@ -274,13 +304,19 @@ function FlowLines({ rooms, working }) {
   ));
 }
 
-function CameraRig({ view, reducedMotion }) {
+function CameraRig({ view, reducedMotion, real, focus }) {
   const { camera } = useThree();
   const target = useMemo(() => {
+    if (real) {
+      const o = Math.max(0, focus[0]), z = focus[2];
+      if (view === 'room') return [o, 5, z + 7];
+      if (view === 'floor') return [o, 7, z + 10];
+      return [o, 12, z + 17];
+    }
     if (view === 'room') return [0, 5, 8];
     if (view === 'floor') return [0, 8, 11];
     return [0, 12, 16];
-  }, [view]);
+  }, [view, real]);
   const frames = useRef(0);
   useEffect(() => { frames.current = reducedMotion ? 1 : 45; }, [view, reducedMotion]);
   useFrame(() => {
@@ -288,18 +324,83 @@ function CameraRig({ view, reducedMotion }) {
     const goal = new THREE.Vector3(...target);
     if (reducedMotion || frames.current === 1) camera.position.copy(goal);
     else camera.position.lerp(goal, 0.1);
-    camera.lookAt(0, 0, 0);
+    const look = real ? new THREE.Vector3(focus[0], 0, focus[2]) : new THREE.Vector3(0, 0, 0);
+    camera.lookAt(look);
     frames.current -= 1;
   });
-  return <OrbitControls makeDefault target={[0, 0, 0]} enableDamping={!reducedMotion} minDistance={4} maxDistance={70} maxPolarAngle={Math.PI / 2.1} />;
+  return <OrbitControls makeDefault target={real ? [focus[0], 0, focus[2]] : [0, 0, 0]} enableDamping={!reducedMotion} minDistance={4} maxDistance={70} maxPolarAngle={Math.PI / 2.1} />;
+}
+
+function assignSeats(layout, agents) {
+  const bySubject = new Map();
+  for (const agent of agents) {
+    if (!bySubject.has(agent.subject)) bySubject.set(agent.subject, []);
+    bySubject.get(agent.subject).push(agent);
+  }
+  const used = new Set();
+  const result = [];
+  for (const [subject, members] of [...bySubject.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const room = layout.rooms.find((r) => r.seats.length >= members.length && !used.has(r.id))
+      || layout.rooms.find((r) => !used.has(r.id));
+    if (!room) continue;
+    used.add(room.id);
+    members.forEach((agent, i) => result.push({ agent, room, seat: room.seats[i % room.seats.length] }));
+  }
+  return { result, rooms: [...used].map((id) => layout.rooms.find((r) => r.id === id)) };
+}
+
+function RealOffice({ layout, agents, reducedMotion, onAgent, onRoom, onBrain, pending }) {
+  const assignments = useMemo(() => assignSeats(layout, agents), [agents, layout]);
+
+  return (
+    <group position={[-layout.center[0], 0, -layout.center[2]]}>
+      <Model url={`${ASSETS}/building/building-L1.glb`} position={[0, 0, 0]} />
+      {assignments.rooms.map((room) => (
+        <group key={room.id}>
+          <pointLight position={[room.center[0], 2.6, room.center[1]]} intensity={18} distance={12} color="#fef3c7" />
+          <Html position={[room.center[0], 3.5, room.center[1]]} center distanceFactor={16}>
+            <button type="button" className="office-room-sign" onClick={() => onRoom({ ...room, name: room.name, desks: assignments.result.filter((a) => a.room.id === room.id).map((a) => a.agent) })}>
+              {room.name}<span>{assignments.result.filter((a) => a.room.id === room.id).length} agents</span>
+            </button>
+          </Html>
+        </group>
+      ))}
+      {assignments.result.map(({ agent, seat }) => (
+        <AgentAvatar
+          key={agent.agentId}
+          agent={agent}
+          position={[seat[0], 0.8, seat[1]]}
+          onAgent={onAgent}
+          reducedMotion={reducedMotion}
+        />
+      ))}
+      <Brain position={[layout.rooms.find((r) => r.id === 'L1-LOBBY')?.center?.[0] ?? 4, 0.9, layout.rooms.find((r) => r.id === 'L1-LOBBY')?.center?.[1] ?? -4]} pulsing={Boolean(agents.some((a) => a.state === 'working'))} onClick={onBrain} />
+      {pending > 0 && <mesh position={[26, 1.8, -4]}><sphereGeometry args={[0.18, 16, 16]} /><meshStandardMaterial color="#f87171" emissive="#f87171" emissiveIntensity={1.2} /></mesh>}
+    </group>
+  );
 }
 
 function Scene(props) {
   const { summary, view, selectedFloor, reducedMotion, onAgent, onRoom, onCabin, onBrain } = props;
+  const [layout, setLayout] = useState(null);
+  useEffect(() => {
+    fetch(`${ASSETS}/layout.json`).then((r) => r.json()).then(setLayout).catch(() => setLayout(null));
+  }, []);
   const floors = summary?.layout?.floors || [];
   const rooms = view === 'floor'
     ? (floors.find((f) => f.number === selectedFloor)?.rooms || [])
     : floors.flatMap((f) => f.rooms);
+  const agents = floors.flatMap((f) => f.rooms.flatMap((r) => r.desks));
+  const seatCount = layout?.rooms.reduce((sum, r) => sum + r.seats.length, 0) || 0;
+  const useReal = Boolean(layout && agents.length > 0 && agents.length <= seatCount);
+  const focus = useMemo(() => {
+    if (!useReal || !layout) return [0, 0, 0];
+    const { result } = assignSeats(layout, agents);
+    if (!result.length) return [0, 0, 0];
+    const x = result.reduce((s, a) => s + a.seat[0], 0) / result.length - layout.center[0];
+    const z = result.reduce((s, a) => s + a.seat[1], 0) / result.length - layout.center[2];
+    return [Number(x.toFixed(2)), 0, Number(z.toFixed(2))];
+  }, [useReal, layout, agents]);
   const detailed = view !== 'company';
   const cols = Math.max(1, Math.ceil(Math.sqrt(rooms.length || 1)));
   const spread = detailed ? 6.4 : 5.2;
@@ -323,30 +424,44 @@ function Scene(props) {
       <hemisphereLight args={['#e0e7ff', '#334155', 3]} />
       <directionalLight position={[10, 18, 10]} intensity={5} castShadow shadow-mapSize={[2048, 2048]} />
       <pointLight position={[0, 7, 0]} intensity={60} distance={32} color="#c7d2fe" />
-      <CameraRig view={view} reducedMotion={reducedMotion} />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[90, 90]} />
-        <meshStandardMaterial color="#0d1423" roughness={1} />
-      </mesh>
-      <ContactShadows position={[0, 0, 0]} opacity={0.5} scale={50} blur={2.5} far={14} />
-      <Entrance pending={summary?.counters?.pendingApprovals || 0} onCabin={onCabin} />
-      <Brain position={[0, 0.9, 0]} pulsing={Boolean(summary?.counters?.working)} onClick={onBrain} />
-      <FlowLines rooms={placed} working={Boolean(summary?.counters?.working)} />
-      {placed.map((room) => (
-        <group key={room.id}>
-          <pointLight position={[room._x, 3.2, room._z]} intensity={12} distance={9} color="#f8fafc" />
-          <Room
-          key={room.id}
-          room={room}
-          position={[room._x, 0, room._z]}
-          detailed={detailed}
+      <CameraRig view={view} reducedMotion={reducedMotion} real={useReal} focus={focus} />
+      {useReal ? (
+        <RealOffice
+          layout={layout}
+          agents={agents}
+          view={view}
+          reducedMotion={reducedMotion}
           onAgent={onAgent}
           onRoom={onRoom}
-          reducedMotion={reducedMotion}
-          highlighted={room.desks.some((d) => d.state === 'error' || d.state === 'waiting')}
-          />
-        </group>
-      ))}
+          onBrain={onBrain}
+          pending={summary?.counters?.pendingApprovals || 0}
+        />
+      ) : (
+        <>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+            <planeGeometry args={[90, 90]} />
+            <meshStandardMaterial color="#0d1423" roughness={1} />
+          </mesh>
+          <ContactShadows position={[0, 0, 0]} opacity={0.5} scale={50} blur={2.5} far={14} />
+          <Entrance pending={summary?.counters?.pendingApprovals || 0} onCabin={onCabin} />
+          <Brain position={[0, 0.9, 0]} pulsing={Boolean(summary?.counters?.working)} onClick={onBrain} />
+          <FlowLines rooms={placed} working={Boolean(summary?.counters?.working)} />
+          {placed.map((room) => (
+            <group key={room.id}>
+              <pointLight position={[room._x, 3.2, room._z]} intensity={12} distance={9} color="#f8fafc" />
+              <Room
+                room={room}
+                position={[room._x, 0, room._z]}
+                detailed={detailed}
+                onAgent={onAgent}
+                onRoom={onRoom}
+                reducedMotion={reducedMotion}
+                highlighted={room.desks.some((d) => d.state === 'error' || d.state === 'waiting')}
+              />
+            </group>
+          ))}
+        </>
+      )}
     </>
   );
 }
