@@ -5,14 +5,44 @@
     0,
     -11.6
   ],
+  "building": {
+    "floor": "L1",
+    "bounds": {
+      "x0": 0,
+      "x1": 32,
+      "z0": -24,
+      "z1": 0
+    },
+    "wallHeight": 3.7
+  },
+  "teamOrder": [
+    "L1-IMPL",
+    "L1-HUGO",
+    "L1-NOVA",
+    "L1-KEVIN",
+    "L1-BRUNO",
+    "L1-MEET",
+    "L1-LAB",
+    "L1-GALLERY",
+    "L1-CEO"
+  ],
   "rooms": [
     {
       "id": "L1-IMPL",
       "name": "Implementation Hall",
+      "category": "work",
       "center": [
         10,
         -13.5
       ],
+      "bounds": {
+        "x0": 6,
+        "x1": 14,
+        "z0": -16.5,
+        "z1": -10.5
+      },
+      "team": true,
+      "teamRank": 0,
       "seats": [
         [
           8,
@@ -80,11 +110,20 @@
     },
     {
       "id": "L1-HUGO",
-      "name": "Hugo Team",
+      "name": "Hugo Studio",
+      "category": "work",
       "center": [
         10.5,
         -21.25
       ],
+      "bounds": {
+        "x0": 7,
+        "x1": 14,
+        "z0": -24,
+        "z1": -18.5
+      },
+      "team": true,
+      "teamRank": 1,
       "seats": [
         [
           8.6,
@@ -112,11 +151,20 @@
     },
     {
       "id": "L1-NOVA",
-      "name": "Nova Team",
+      "name": "Nova Studio",
+      "category": "work",
       "center": [
         23,
         -13.5
       ],
+      "bounds": {
+        "x0": 20,
+        "x1": 26,
+        "z0": -16.5,
+        "z1": -10.5
+      },
+      "team": true,
+      "teamRank": 2,
       "seats": [
         [
           21.6,
@@ -144,11 +192,20 @@
     },
     {
       "id": "L1-KEVIN",
-      "name": "Kevin Team",
+      "name": "Kevin Studio",
+      "category": "work",
       "center": [
         17,
         -21.25
       ],
+      "bounds": {
+        "x0": 14,
+        "x1": 20,
+        "z0": -24,
+        "z1": -18.5
+      },
+      "team": true,
+      "teamRank": 3,
       "seats": [
         [
           16,
@@ -176,11 +233,20 @@
     },
     {
       "id": "L1-BRUNO",
-      "name": "Bruno Team",
+      "name": "Bruno Studio",
+      "category": "work",
       "center": [
         22.5,
         -21.25
       ],
+      "bounds": {
+        "x0": 20,
+        "x1": 25,
+        "z0": -24,
+        "z1": -18.5
+      },
+      "team": true,
+      "teamRank": 4,
       "seats": [
         [
           22.4,
@@ -197,28 +263,21 @@
       ]
     },
     {
-      "id": "L1-CEO",
-      "name": "Director Suite",
-      "center": [
-        3.5,
-        -21.25
-      ],
-      "seats": [
-        [
-          3.5,
-          -23.05,
-          0
-        ]
-      ],
-      "desks": []
-    },
-    {
       "id": "L1-MEET",
       "name": "Board Room",
+      "category": "work",
       "center": [
         4,
         -4
       ],
+      "bounds": {
+        "x0": 0,
+        "x1": 8,
+        "z0": -8,
+        "z1": 0
+      },
+      "team": true,
+      "teamRank": 5,
       "seats": [
         [
           2.5,
@@ -274,22 +333,78 @@
       "desks": []
     },
     {
-      "id": "L1-DISC",
-      "name": "Discussion Room",
+      "id": "L1-LAB",
+      "name": "Innovation Lab",
+      "category": "work",
       "center": [
-        3,
+        29,
         -13.5
       ],
-      "seats": [],
+      "bounds": {
+        "x0": 26,
+        "x1": 32,
+        "z0": -16.5,
+        "z1": -10.5
+      },
+      "team": true,
+      "teamRank": 6
+    },
+    {
+      "id": "L1-GALLERY",
+      "name": "Gallery",
+      "category": "public",
+      "center": [
+        23,
+        -4
+      ],
+      "bounds": {
+        "x0": 20,
+        "x1": 26,
+        "z0": -8,
+        "z1": 0
+      },
+      "team": true,
+      "teamRank": 7
+    },
+    {
+      "id": "L1-CEO",
+      "name": "Director Suite",
+      "category": "quiet",
+      "center": [
+        3.5,
+        -21.25
+      ],
+      "bounds": {
+        "x0": 0,
+        "x1": 7,
+        "z0": -24,
+        "z1": -18.5
+      },
+      "team": true,
+      "teamRank": 8,
+      "seats": [
+        [
+          3.5,
+          -23.05,
+          0
+        ]
+      ],
       "desks": []
     },
     {
       "id": "L1-LOBBY",
       "name": "Reception",
+      "category": "public",
       "center": [
         14,
         -4
       ],
+      "bounds": {
+        "x0": 8,
+        "x1": 20,
+        "z0": -8,
+        "z1": 0
+      },
       "seats": [
         [
           14,
@@ -298,6 +413,113 @@
         ]
       ],
       "desks": []
+    },
+    {
+      "id": "L1-DISC",
+      "name": "Discussion Room",
+      "category": "quiet",
+      "center": [
+        3,
+        -13.5
+      ],
+      "bounds": {
+        "x0": 0,
+        "x1": 6,
+        "z0": -16.5,
+        "z1": -10.5
+      },
+      "seats": [],
+      "desks": []
+    },
+    {
+      "id": "L1-PANTRY",
+      "name": "Pantry",
+      "category": "wet",
+      "center": [
+        27.75,
+        -4
+      ],
+      "bounds": {
+        "x0": 26,
+        "x1": 29.5,
+        "z0": -8,
+        "z1": 0
+      }
+    },
+    {
+      "id": "L1-SERVER",
+      "name": "Server Room",
+      "category": "restricted",
+      "center": [
+        27,
+        -21.25
+      ],
+      "bounds": {
+        "x0": 25,
+        "x1": 29,
+        "z0": -24,
+        "z1": -18.5
+      }
+    },
+    {
+      "id": "L1-STORE",
+      "name": "Storage",
+      "category": "service",
+      "center": [
+        30.5,
+        -21.25
+      ],
+      "bounds": {
+        "x0": 29,
+        "x1": 32,
+        "z0": -24,
+        "z1": -18.5
+      }
+    },
+    {
+      "id": "L1-CORE",
+      "name": "Inti tangga & lift L1",
+      "category": "circulation",
+      "center": [
+        17,
+        -13.5
+      ],
+      "bounds": {
+        "x0": 14,
+        "x1": 20,
+        "z0": -16.5,
+        "z1": -10.5
+      }
+    },
+    {
+      "id": "L1-CORR",
+      "name": "Koridor utama L1",
+      "category": "circulation",
+      "center": [
+        16,
+        -9.25
+      ],
+      "bounds": {
+        "x0": 0,
+        "x1": 32,
+        "z0": -10.5,
+        "z1": -8
+      }
+    },
+    {
+      "id": "L1-NCORR",
+      "name": "Koridor utara L1",
+      "category": "circulation",
+      "center": [
+        16,
+        -17.5
+      ],
+      "bounds": {
+        "x0": 0,
+        "x1": 32,
+        "z0": -18.5,
+        "z1": -16.5
+      }
     }
   ]
 }

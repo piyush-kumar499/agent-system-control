@@ -3,11 +3,13 @@
 import { STATE_COLORS } from '@/lib/office';
 
 /** Lightweight SVG office used as no-WebGL / reduced-motion fallback and toggle. */
-export default function Office2D({ summary, view, selectedFloor, onAgent, onRoom, query = '' }) {
+export default function Office2D({ summary, view, selectedFloor, roomFocus, onAgent, onRoom, query = '' }) {
   const floors = summary?.layout?.floors || [];
   let rooms = view === 'floor'
     ? (floors.find((f) => f.number === selectedFloor)?.rooms || [])
-    : floors.flatMap((f) => f.rooms);
+    : view === 'room' && roomFocus
+      ? floors.find((f) => f.number === roomFocus.floor)?.rooms.filter((r) => r.id === roomFocus.id) || []
+      : floors.flatMap((f) => f.rooms);
   if (query) {
     const q = query.toLowerCase();
     rooms = rooms.map((r) => ({

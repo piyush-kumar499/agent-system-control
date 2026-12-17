@@ -1,20 +1,39 @@
 'use client';
 
 /*
- * Real-asset 3D office.
+ * Real-asset 3D virtual office.
  *
- * All models are self-hosted under /office-assets (MIT / CC0 — see credits).
+ * Assets are self-hosted under /office-assets (MIT / CC0 — see credits).
  * Nothing is fetched from a third-party host at runtime.
  */
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { ContactShadows, Environment, Html, Lightformer, OrbitControls, useAnimations, useGLTF } from '@react-three/drei';
+import { Environment, OrbitControls, useAnimations, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { STATE_COLORS, STATE_LABELS } from '@/lib/office';
+import OFFICE_LAYOUT from '../../public/office-assets/layout.json';
 
 const ASSETS = '/office-assets';
 const AVATARS = ['ch-architect', 'ch-designer', 'ch-qa', 'ch-ceo'];
+const REAL_MAX_AGENTS = 25;
+
+// Procedural multi-floor office dimensions (metres).
+const RW = 10.5;
+const RD = 7.2;
+const FLOOR_H = 4.2;
+const PITCH_X = RW + 0.16;
+const GAP_Z = RD + 2.6;
+const WALL_H = 2.6;
+const DOOR_H = 2.05;
+const DOOR_W = 1.15;
+const FLOOR_PALETTE = ['#c9bda6', '#bcc4c0', '#c8bfae', '#c3c4cf', '#c9c0b2', '#cfc5b6'];
+
+const NO_RAYCAST = () => null;
+
+function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
+function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2; }
+function deg(rad) { return (rad * 180) / Math.PI; }
 
 function avatarFor(id) {
   let hash = 0;
@@ -25,457 +44,1826 @@ function avatarFor(id) {
 function clipFor(state) {
   if (state === 'working') return 'type_fast';
   if (state === 'error') return 'surprised';
-  if (state === 'waiting') return 'sit';
-  if (state === 'disabled') return 'sit';
   return 'sit';
 }
 
-function brighten(root) {
-  root.traverse((node) => {
-    if (!node.isMesh || !node.material) return;
-    node.material = node.material.clone();
-    if (node.material.color) {
-      node.material.emissive = node.material.color.clone().multiplyScalar(0.9);
-      node.material.emissiveIntensity = 1.2;
-    }
-    node.castShadow = true;
-    node.receiveShadow = true;
-  });
-  return root;
+function agentAccent(state) {
+  return STATE_COLORS[state] || STATE_COLORS.idle;
 }
 
-function Model({ url, position, rotation, scale = 1, castShadow = true }) {
-  const { scene } = useGLTF(url);
-  const cloned = useMemo(() => brighten(scene.clone(true)), [scene]);
-  return <primitive object={cloned} position={position} rotation={rotation} scale={scale} castShadow={castShadow} receiveShadow />;
+function roomAccent(desks) {
+  if (desks.some((d) => d.state === 'error')) return STATE_COLORS.error;
+  if (desks.some((d) => d.state === 'waiting')) return STATE_COLORS.waiting;
+  if (desks.some((d) => d.state === 'working')) return STATE_COLORS.working;
+  return '#8ea2c0';
 }
 
-/** A real animated character that walks in, sits down and works. */
-function AgentAvatar({ agent, position, onAgent, reducedMotion }) {
-  const ref = useRef();
-  const group = useRef();
-  const { scene, animations } = useGLTF(`${ASSETS}/characters/${avatarFor(agent.agentId)}.glb`);
-  const cloned = useMemo(() => cloneSkinned(scene), [scene]);
-  useEffect(() => {
-    const box = new THREE.Box3().setFromObject(cloned);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    const max = Math.max(size.x, size.y, size.z);
-    if (max > 0 && Number.isFinite(max)) {
-      const scale = 1.7 / max;
-      cloned.scale.setScalar(scale);
-      cloned.position.y = -box.min.y * scale;
+function roomSubtitle(desks) {
+  const n = desks.length;
+  const working = desks.filter((d) => d.state === 'working').length;
+  return `${n} ${n === 1 ? 'agent' : 'agents'} · ${working} working`;
+}
+
+/* ── World-space label sprites (no DOM overlays over the office) ───────── */
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function useLabelTexture({ title, subtitle, accent, dot }) {
+  const texture = useMemo(() => {
+    const W = 512;
+    const H = subtitle ? 176 : 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    roundRect(ctx, 8, 8, W - 16, H - 16, 38);
+    ctx.fillStyle = 'rgba(7, 12, 23, 0.9)';
+    ctx.fill();
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = accent || '#7c6cf6';
+    ctx.stroke();
+    let tx = 34;
+    if (dot) {
+      ctx.beginPath();
+      ctx.arc(tx + 14, H / 2, 15, 0, Math.PI * 2);
+      ctx.fillStyle = accent || '#94a3b8';
+      ctx.fill();
+      tx += 46;
     }
-    cloned.updateMatrixWorld(true);
-  }, [cloned]);
-  const { actions } = useAnimations(animations, ref);
-  const arrived = useRef(reducedMotion);
-  const t = useRef(0);
-
-  useEffect(() => {
-    const active = actions[clipFor(agent.state)];
-    if (!active) return;
-    active.reset().fadeIn(0.3).play();
-    return () => active.fadeOut(0.3);
-  }, [agent.state, actions]);
-
-  useFrame((_, delta) => {
-    if (!group.current) return;
-    t.current += delta;
-    if (!arrived.current) {
-      const from = new THREE.Vector3(0, 0, 6.5);
-      const to = new THREE.Vector3(...position);
-      const p = Math.min(1, t.current / 1.8);
-      group.current.position.lerpVectors(from, to, p);
-      group.current.rotation.y = Math.PI;
-      if (p >= 1) {
-        arrived.current = true;
-        group.current.position.copy(to);
-        group.current.rotation.y = 0;
+    const family = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+    const maxW = W - tx - 30;
+    let size = subtitle ? 52 : 58;
+    ctx.font = `700 ${size}px ${family}`;
+    while (ctx.measureText(title).width > maxW && size > 26) {
+      size -= 2;
+      ctx.font = `700 ${size}px ${family}`;
+    }
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f1f5f9';
+    if (subtitle) {
+      ctx.fillText(title, tx, H / 2 - 26);
+      let subSize = 32;
+      ctx.font = `500 ${subSize}px ${family}`;
+      while (ctx.measureText(subtitle).width > maxW && subSize > 20) {
+        subSize -= 1;
+        ctx.font = `500 ${subSize}px ${family}`;
       }
-    } else if (!reducedMotion && agent.state === 'working') {
-      group.current.position.y = Math.sin(t.current * 6) * 0.006;
+      ctx.fillStyle = '#a8b7cf';
+      ctx.fillText(subtitle, tx, H / 2 + 34);
+    } else {
+      ctx.fillText(title, tx, H / 2 + 2);
     }
-  });
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }, [title, subtitle, accent, dot]);
+
+  useEffect(() => () => texture.dispose(), [texture]);
+  return texture;
+}
+
+function SpriteLabel({ title, subtitle, accent = '#7c6cf6', dot = false, position, width = 2.4, heightRatio = 0.34375, visible = true }) {
+  const tex = useLabelTexture({ title, subtitle, accent, dot });
+  if (!visible) return null;
+  return (
+    <sprite position={position} scale={[width, width * heightRatio, 1]} renderOrder={20} raycast={NO_RAYCAST}>
+      <spriteMaterial map={tex} transparent depthTest={false} depthWrite={false} toneMapped={false} />
+    </sprite>
+  );
+}
+
+/* ── GLB helpers ───────────────────────────────────────────────────────── */
+
+function usePropModel(url) {
+  const { scene } = useGLTF(url);
+  return useMemo(() => {
+    const clone = scene.clone(true);
+    clone.traverse((node) => {
+      if (!node.isMesh) return;
+      node.castShadow = true;
+      node.receiveShadow = true;
+    });
+    return clone;
+  }, [scene]);
+}
+
+function Prop({ url, position, rotation = [0, 0, 0], scale = 1 }) {
+  const model = usePropModel(url);
+  return <primitive object={model} position={position} rotation={rotation} scale={scale} />;
+}
+
+function ShellBuilding({ center }) {
+  const { scene } = useGLTF(`${ASSETS}/building/building-L1.glb`);
+  const root = useMemo(() => {
+    const clone = scene.clone(true);
+    const mats = new Map();
+    clone.traverse((node) => {
+      if (!node.isMesh) return;
+      if (!mats.has(node.material)) {
+        const mat = node.material.clone();
+        mat.side = THREE.DoubleSide;
+        if (mat.transparent) {
+          mat.opacity = Math.min(mat.opacity ?? 0.5, 0.5);
+          mat.depthWrite = false;
+          mat.roughness = 0.12;
+        } else {
+          mat.envMapIntensity = 0.8;
+        }
+        mats.set(node.material, mat);
+      }
+      node.material = mats.get(node.material);
+      node.castShadow = true;
+      node.receiveShadow = true;
+    });
+    return clone;
+  }, [scene]);
+  return <primitive object={root} position={[-center[0], 0, -center[2]]} />;
+}
+
+/** A real animated GLB instructor seated at a desk. */
+function AgentAvatar({ agent, position, rotationY = 0, showLabel = true, reducedMotion, onPick, onHover, onHoverOut, labelWidth = 2.15 }) {
+  const { scene, animations } = useGLTF(`${ASSETS}/characters/${avatarFor(agent.agentId)}.glb`);
+  const model = useMemo(() => {
+    const clone = cloneSkinned(scene);
+    const hairs = [];
+    let defaultHair = null;
+    clone.traverse((node) => {
+      if (typeof node.userData?.kantor_default_hair === 'string') defaultHair = node.userData.kantor_default_hair;
+      if (node.name?.startsWith('hair_')) hairs.push(node);
+    });
+    clone.traverse((node) => {
+      if (node.name === 'lod1') node.visible = false;
+      if (node.isMesh || node.isSkinnedMesh) {
+        node.castShadow = true;
+        node.receiveShadow = false;
+        if (node.isSkinnedMesh) node.frustumCulled = false;
+      }
+    });
+    for (const hair of hairs) hair.visible = !defaultHair || hair.name === `hair_${defaultHair}`;
+    return clone;
+  }, [scene]);
+  const ref = useRef();
+  const { actions, mixer } = useAnimations(animations, ref);
+
+  useEffect(() => {
+    if (!mixer) return undefined;
+    mixer.timeScale = reducedMotion ? 0 : 1;
+    return undefined;
+  }, [mixer, reducedMotion]);
+
+  useEffect(() => {
+    if (!actions) return undefined;
+    const wanted = reducedMotion ? 'sit' : (actions[clipFor(agent.state)] ? clipFor(agent.state) : 'sit');
+    const action = actions[wanted] || actions.idle || actions.sit;
+    if (!action) return undefined;
+    action.reset();
+    if (wanted === 'surprised') {
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+    } else {
+      action.setLoop(THREE.LoopRepeat, Infinity);
+    }
+    action.fadeIn(0.3).play();
+    let timer = null;
+    if (wanted === 'surprised' && actions.sit) {
+      timer = setTimeout(() => {
+        action.fadeOut(0.3);
+        actions.sit.reset().fadeIn(0.3).play();
+      }, 1200);
+    }
+    return () => {
+      if (timer) clearTimeout(timer);
+      action.fadeOut(0.25);
+    };
+  }, [actions, agent.state, reducedMotion]);
+
+  const accent = agentAccent(agent.state);
+  const stateText = agent.currentTask || STATE_LABELS[agent.state] || agent.state;
+  const hoverText = {
+    title: agent.name,
+    sub: `${STATE_LABELS[agent.state] || agent.state} · ${agent.subject}${agent.currentTask ? ` · ${agent.currentTask}` : ''}`,
+  };
 
   return (
-    <group ref={group} position={position} onClick={(e) => { e.stopPropagation(); onAgent(agent.agentId); }}>
-      <primitive object={cloned} ref={ref} />
-      {/* visible stylised body — the GLB may not dequantize on every renderer */}
-      <mesh position={[0, 0.5, 0]} castShadow>
-        <capsuleGeometry args={[0.36, 0.65, 6, 12]} />
-        <meshStandardMaterial color={STATE_COLORS[agent.state] || '#93a4bf'} emissive={STATE_COLORS[agent.state] || '#93a4bf'} emissiveIntensity={0.45} />
+    <group position={position} rotation={[0, rotationY, 0]}>
+      <primitive object={model} ref={ref} />
+      <mesh
+        position={[0, 1.05, 0]}
+        onClick={(e) => { e.stopPropagation(); onPick(agent.agentId, e); }}
+        onPointerOver={(e) => { e.stopPropagation(); onHover(hoverText, e); }}
+        onPointerOut={(e) => { e.stopPropagation(); onHoverOut(); }}
+      >
+        <boxGeometry args={[1.05, 2.2, 1.05]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
       </mesh>
-      <mesh position={[0, 1.12, 0]} castShadow>
-        <sphereGeometry args={[0.22, 18, 18]} />
-        <meshStandardMaterial color="#f1d5b5" emissive="#f1d5b5" emissiveIntensity={0.3} />
-      </mesh>
-      <mesh position={[0, 0.62, 0.3]}>
-        <boxGeometry args={[0.34, 0.22, 0.04]} />
-        <meshStandardMaterial color="#0b1220" emissive={STATE_COLORS[agent.state] || '#4f8cff'} emissiveIntensity={agent.state === 'working' ? 1.1 : 0.3} />
-      </mesh>
-      <mesh position={[0, 1.5, 0]} onClick={(e) => { e.stopPropagation(); onAgent(agent.agentId); }}>
-        <sphereGeometry args={[0.07, 12, 12]} />
-        <meshBasicMaterial color={STATE_COLORS[agent.state] || STATE_COLORS.idle} />
-      </mesh>
-      {(agent.state === 'working' || agent.state === 'waiting' || agent.state === 'error') && (
-        <Html position={[0, 2.15, 0]} center distanceFactor={9}>
-          <div className={`office-bubble office-bubble--${agent.state}`}>
-            {agent.currentTask || STATE_LABELS[agent.state]}
-          </div>
-        </Html>
-      )}
-      <Html position={[0, 2.35, 0]} center distanceFactor={11}>
-        <div className={`office-agent-chip office-agent-chip--${agent.state}`} onClick={() => onAgent(agent.agentId)}>
-          <span className="chip-avatar">{agent.name.slice(0, 1).toUpperCase()}</span>
-          <span className="chip-name">{agent.name}</span>
-          <span className="chip-dot" />
-        </div>
-      </Html>
+      <SpriteLabel
+        title={agent.name}
+        subtitle={stateText}
+        accent={accent}
+        dot
+        position={[0, 2.32, 0]}
+        width={labelWidth}
+        visible={showLabel}
+      />
     </group>
   );
 }
 
-function DeskSet({ agent, position, rotation = [0, 0, 0], onAgent, reducedMotion }) {
+function Monitor({ position, scale = 1 }) {
   return (
-    <group position={position} rotation={rotation}>
-      <Model url={`${ASSETS}/furniture/desk.glb`} position={[0, 0, 0]} />
-      <Model url={`${ASSETS}/furniture/chair.glb`} position={[0, 0, 0.85]} rotation={[0, Math.PI, 0]} />
-      <Model url={`${ASSETS}/furniture/plant_small.glb`} position={[0.85, 0, -0.35]} />
-      <group position={[0, 0, 0.72]}>
-        <AgentAvatar agent={agent} position={[0, 0, 0]} onAgent={onAgent} reducedMotion={reducedMotion} />
+    <group position={position} scale={scale}>
+      <mesh position={[0, 0.16, 0]} castShadow>
+        <boxGeometry args={[0.07, 0.26, 0.07]} />
+        <meshStandardMaterial color="#1c2434" roughness={0.5} metalness={0.4} />
+      </mesh>
+      <mesh position={[0, 0.34, 0]} castShadow>
+        <boxGeometry args={[0.12, 0.04, 0.16]} />
+        <meshStandardMaterial color="#1c2434" roughness={0.5} metalness={0.4} />
+      </mesh>
+      <mesh position={[0, 0.43, 0]} rotation={[0.1, 0, 0]} castShadow>
+        <boxGeometry args={[0.58, 0.34, 0.035]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.4} metalness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.43, 0.022]} rotation={[0.1, 0, 0]}>
+        <planeGeometry args={[0.52, 0.28]} />
+        <meshStandardMaterial color="#bfdbfe" emissive="#60a5fa" emissiveIntensity={0.9} roughness={0.4} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Seats generated inside a room rectangle, with cubicle partitions. */
+function layoutDesks(x0, x1, z0, z1, n) {
+  if (!n) return { cols: 0, rows: 0, scale: 1, seats: [], partitions: [] };
+  const W = Math.max(0.6, x1 - x0);
+  const D = Math.max(0.6, z1 - z0);
+  let best = null;
+  for (let cols = 1; cols <= n; cols += 1) {
+    const rows = Math.ceil(n / cols);
+    const px = W / cols;
+    const pz = D / rows;
+    const score = Math.min(px / 1.7, pz / 2.05);
+    const balance = Math.abs(px - pz * 1.15);
+    if (!best || score > best.score + 0.01 || (Math.abs(score - best.score) <= 0.01 && balance < best.balance)) {
+      best = { cols, rows, px, pz, score, balance };
+    }
+  }
+  const { cols, rows, px, pz, score } = best;
+  const scale = clamp(score, 0.58, 1.05);
+  const gx0 = (x0 + x1) / 2 - (cols * px) / 2;
+  const gz0 = (z0 + z1) / 2 - (rows * pz) / 2;
+  const seats = [];
+  for (let i = 0; i < n; i += 1) {
+    const c = i % cols;
+    const r = Math.floor(i / cols);
+    const x = gx0 + (c + 0.5) * px;
+    const zc = gz0 + (r + 0.5) * pz;
+    seats.push({ desk: [x, zc - 0.36 * scale], seat: [x, zc + 0.56 * scale, 180] });
+  }
+  const partitions = [];
+  for (let r = 0; r < rows; r += 1) {
+    const occupied = Math.min(cols, n - r * cols);
+    if (occupied <= 0) continue;
+    const panelW = Math.min(occupied * px - 0.14, occupied * 1.9 + 0.14);
+    partitions.push({
+      x: gx0 + (occupied * px) / 2,
+      z: gz0 + r * pz + 0.02,
+      w: panelW,
+      d: 0.05,
+      h: 1.08,
+    });
+  }
+  if (cols > 1) {
+    const sideDepth = rows === 1 ? Math.min(pz - 0.35, 1.3) : rows * pz - 0.24;
+    const sideZ = rows === 1 ? gz0 + pz / 2 - 0.12 : (z0 + z1) / 2;
+    for (let c = 1; c < cols; c += 1) {
+      partitions.push({ x: gx0 + c * px, z: sideZ, w: 0.05, d: sideDepth, h: 1.08 });
+    }
+  }
+  return { cols, rows, scale, seats, partitions };
+}
+
+function PartitionPanel({ p, elev = 0, selected = false }) {
+  return (
+    <group position={[p.x, elev + p.h / 2, p.z]}>
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[p.w, p.h, p.d]} />
+        <meshStandardMaterial color={selected ? '#dfe6f5' : '#d7dde8'} roughness={0.95} />
+      </mesh>
+      <mesh position={[0, p.h / 2 + 0.025, 0]}>
+        <boxGeometry args={[p.w + 0.02, 0.05, p.d + 0.03]} />
+        <meshStandardMaterial color="#8d6e4f" roughness={0.7} />
+      </mesh>
+    </group>
+  );
+}
+
+function DeskUnit({ seat, elev = 0, showLabel, reducedMotion, selected, onPick, onHover, onHoverOut, labelWidth = 2.15 }) {
+  const { agent } = seat;
+  const [dx, dz] = seat.desk;
+  const [sx, sz, rot] = seat.seat;
+  const s = seat.scale ?? 1;
+  return (
+    <group>
+      <Prop url={`${ASSETS}/furniture/desk.glb`} position={[dx, elev, dz]} rotation={[0, 0, 0]} scale={s} />
+      <Monitor position={[dx, elev + 0.78 * s, dz - 0.1 * s]} scale={s} />
+      <Prop url={`${ASSETS}/furniture/chair.glb`} position={[sx, elev, sz]} rotation={[0, (rot * Math.PI) / 180, 0]} scale={s} />
+      <AgentAvatar
+        agent={agent}
+        position={[sx, elev, sz]}
+        rotationY={(rot * Math.PI) / 180}
+        showLabel={showLabel}
+        reducedMotion={reducedMotion}
+        onPick={onPick}
+        onHover={onHover}
+        onHoverOut={onHoverOut}
+        selected={selected}
+        labelWidth={labelWidth}
+      />
+    </group>
+  );
+}
+
+/* ── Shared grounds ────────────────────────────────────────────────────── */
+
+/* ── Real building shell mode (single floor, up to 25 agents) ──────────── */
+
+function mapRealRooms(layout, serverRooms) {
+  const center = layout.center || [15.5, 0, -11.6];
+  const teamRooms = layout.rooms.filter((r) => r.team).sort((a, b) => a.teamRank - b.teamRank);
+  const capacity = (r) => {
+    const W = r.bounds.x1 - r.bounds.x0 - 1.3;
+    const D = r.bounds.z1 - r.bounds.z0 - 1.3;
+    return Math.max(1, Math.floor(W / 1.32) * Math.floor(D / 1.5));
+  };
+  const used = new Set();
+  const mapped = [];
+  for (const serverRoom of serverRooms) {
+    const n = serverRoom.desks.length;
+    const free = teamRooms.filter((r) => !used.has(r.id));
+    if (!free.length) return null;
+    const fit = free.filter((r) => capacity(r) >= n);
+    // Never cram a room past its comfortable layout — fall back to the
+    // procedural office instead of dropping or squashing agents.
+    if (!fit.length) return null;
+    const physical = fit[0];
+    used.add(physical.id);
+    const b = physical.bounds;
+    const pb = {
+      x0: b.x0 - center[0],
+      x1: b.x1 - center[0],
+      z0: b.z0 - center[2],
+      z1: b.z1 - center[2],
+    };
+    const usable = { x0: pb.x0 + 0.62, x1: pb.x1 - 0.62, z0: pb.z0 + 0.62, z1: pb.z1 - 0.62 };
+    const grid = layoutDesks(usable.x0, usable.x1, usable.z0, usable.z1, n);
+    const seats = serverRoom.desks.map((agent, i) => ({
+      agent,
+      desk: grid.seats[i].desk,
+      seat: grid.seats[i].seat,
+      scale: grid.scale,
+    }));
+    mapped.push({
+      serverRoom,
+      physical,
+      bounds: pb,
+      seats,
+      partitions: grid.partitions,
+      accent: roomAccent(serverRoom.desks),
+    });
+  }
+  return { mapped, used, center };
+}
+
+function StudioNook({ room, center, kind = 'work' }) {
+  const { bounds } = room;
+  const cx = (bounds.x0 + bounds.x1) / 2 - center[0];
+  const cz = (bounds.z0 + bounds.z1) / 2 - center[2];
+  const w = bounds.x1 - bounds.x0;
+  const d = bounds.z1 - bounds.z0;
+  const backZ = bounds.z0 - center[2] + 0.15;
+  if (kind === 'lounge') {
+    return (
+      <group>
+        <Prop url={`${ASSETS}/furniture/sofa.glb`} position={[cx, 0, cz - 0.9]} />
+        <Prop url={`${ASSETS}/furniture/coffee_table.glb`} position={[cx, 0, cz + 0.35]} />
+        <Prop url={`${ASSETS}/furniture/bookshelf.glb`} position={[cx - w / 2 + 0.5, 0, cz - 0.2]} rotation={[0, Math.PI / 2, 0]} />
+        <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={[cx + w / 2 - 0.7, 0, cz + d / 2 - 0.7]} scale={0.9} />
+        <Prop url={`${ASSETS}/furniture/wall_display.glb`} position={[cx, 1.1, backZ]} />
+      </group>
+    );
+  }
+  return (
+    <group>
+      <Prop url={`${ASSETS}/furniture/work_table.glb`} position={[cx, 0, cz - 0.2]} />
+      <Prop url={`${ASSETS}/furniture/chair.glb`} position={[cx - 0.75, 0, cz + 0.95]} rotation={[0, Math.PI, 0]} />
+      <Prop url={`${ASSETS}/furniture/chair.glb`} position={[cx + 0.75, 0, cz + 0.95]} rotation={[0, Math.PI, 0]} />
+      <Prop url={`${ASSETS}/furniture/bookshelf.glb`} position={[cx - w / 2 + 0.5, 0, cz - 0.1]} rotation={[0, Math.PI / 2, 0]} />
+      <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={[cx + w / 2 - 0.7, 0, cz - d / 2 + 0.75]} scale={0.9} />
+      <Prop url={`${ASSETS}/furniture/whiteboard.glb`} position={[cx, 0.55, backZ]} />
+    </group>
+  );
+}
+
+function ServerRacks({ center }) {
+  const C = (x, z) => [x - center[0], 0, z - center[2]];
+  return (
+    <group>
+      {[25.55, 26.3, 27.05,27.8].map((x, i) => (
+        <group key={x} position={C(x, -23.35)}>
+          <mesh position={[0, 0.95, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.62, 1.9, 0.92]} />
+            <meshStandardMaterial color="#1e2938" roughness={0.6} metalness={0.35} />
+          </mesh>
+          {[0.5, 0.78, 1.06, 1.34, 1.62].map((y, j) => (
+            <mesh key={j} position={[0, y, 0.47]}>
+              <boxGeometry args={[0.4, 0.045, 0.012]} />
+              <meshStandardMaterial
+                color={(i + j) % 3 === 0 ? '#fbbf24' : (i + j) % 2 ? '#38bdf8' : '#34d399'}
+                emissive={(i + j) % 3 === 0 ? '#fbbf24' : (i + j) % 2 ? '#38bdf8' : '#34d399'}
+                emissiveIntensity={1.1}
+                roughness={0.4}
+              />
+            </mesh>
+          ))}
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function StorageCrates({ center }) {
+  const C = (x, z) => [x - center[0], 0, z - center[2]];
+  const crates = [
+    [30.1, -23.2, 1.5, 1.05, 1.1, '#a8845f'],
+    [30.35, -23.1, 1.05, 0.85, 1.0, '#b89a72'],
+    [31.15, -22.9, 1.05, 0.9, 1.0, '#8f7658'],
+    [30.1, -22.0, 1.25, 0.85, 1.0, '#b08f68'],
+    [31.05, -21.9, 0.95, 0.7, 0.95, '#9c8060'],
+  ];
+  return (
+    <group>
+      {crates.map(([x, z, w, h, d2, color], i) => (
+        <mesh key={i} position={[C(x, z)[0], h / 2, C(x, z)[2]]} castShadow receiveShadow>
+          <boxGeometry args={[w, h, d2]} />
+          <meshStandardMaterial color={color} roughness={0.9} />
+        </mesh>
+      ))}
+      <mesh position={[C(29.35, -21.0)[0], 0.9, C(29.35, -21.0)[2]]} castShadow receiveShadow>
+        <boxGeometry args={[0.5, 1.8, 1.5]} />
+        <meshStandardMaterial color="#4b5563" roughness={0.7} metalness={0.3} />
+      </mesh>
+    </group>
+  );
+}
+
+function RealDecor({ layout, usedIds, handlers, onCabin, onBrain, pending, view }) {
+  const center = layout.center || [15.5, 0, -11.6];
+  const C = (x, z) => [x - center[0], 0, z - center[2]];
+  const byId = useMemo(() => new Map(layout.rooms.map((r) => [r.id, r])), [layout]);
+  const seatsFor = (id) => (byId.get(id)?.seats || []).map(([x, z, rot]) => ({
+    position: C(x, z),
+    rotation: [0, (rot * Math.PI) / 180, 0],
+  }));
+  const roomUsed = (id) => usedIds.has(id);
+
+  return (
+    <group>
+      {/* Reception + Shared Brain + Command cabin */}
+      {!roomUsed('L1-LOBBY') && (
+        <group>
+          <Prop url={`${ASSETS}/furniture/reception_desk.glb`} position={C(14, -5.5)} />
+          <Prop url={`${ASSETS}/furniture/directory_sign.glb`} position={[C(11, -7.86)[0], 0.75, C(11, -7.86)[2]]} />
+          <Prop url={`${ASSETS}/furniture/sofa.glb`} position={C(10.6, -2.2)} rotation={[0, 0.25, 0]} />
+          <Prop url={`${ASSETS}/furniture/coffee_table.glb`} position={C(10.6, -3.4)} />
+          <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(9.0, -7.1)} />
+          <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(19.1, -7.1)} />
+          <Prop url={`${ASSETS}/furniture/plant_small.glb`} position={C(8.7, -0.8)} />
+          <group
+            position={[C(16.4, -2.9)[0], 1.25, C(16.4, -2.9)[2]]}
+            onClick={(e) => { e.stopPropagation(); if (handlers.allowClick()) onBrain(); }}
+            onPointerOver={(e) => { e.stopPropagation(); handlers.onHover({ title: 'Shared Brain', sub: 'Work assignment hub · click to open' }, e); }}
+            onPointerOut={(e) => { e.stopPropagation(); handlers.onHoverOut(); }}
+          >
+            <BrainCore />
+            <mesh position={[0, -1.2, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[0.68, 0.76, 40]} />
+              <meshBasicMaterial color="#a5b4fc" transparent opacity={0.65} side={THREE.DoubleSide} />
+            </mesh>
+            <mesh position={[0, 0, 0]}>
+              <sphereGeometry args={[0.75, 12, 12]} />
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+            </mesh>
+            <SpriteLabel title="Shared Brain" subtitle="Work assignment" accent="#818cf8" position={[0, 1.2, 0]} width={2.3} />
+          </group>
+          <group
+            position={C(18.1, -5.4)}
+            onClick={(e) => { e.stopPropagation(); if (handlers.allowClick()) onCabin(); }}
+            onPointerOver={(e) => { e.stopPropagation(); handlers.onHover({ title: 'Command cabin', sub: pending > 0 ? `${pending} awaiting approval · click to review` : 'Approvals desk · click to open' }, e); }}
+            onPointerOut={(e) => { e.stopPropagation(); handlers.onHoverOut(); }}
+          >
+            <Prop url={`${ASSETS}/furniture/desk_exec.glb`} position={[0, 0, 0]} />
+            <Prop url={`${ASSETS}/furniture/chair.glb`} position={[0, 0, 0.85]} rotation={[0, Math.PI, 0]} />
+            {pending > 0 && (
+              <mesh position={[1.15, 1.35, -0.1]}>
+                <sphereGeometry args={[0.12, 14, 14]} />
+                <meshStandardMaterial color="#f87171" emissive="#f87171" emissiveIntensity={1.4} />
+              </mesh>
+            )}
+            <mesh position={[0, 1.1, 0]}>
+              <boxGeometry args={[2.4, 2.4, 1.6]} />
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+            </mesh>
+            <SpriteLabel title="Command cabin" subtitle={pending > 0 ? `${pending} awaiting approval` : 'Approvals'} accent="#f472b6" position={[0, 2.1, 0]} width={2.4} />
+          </group>
+        </group>
+      )}
+
+      {/* Board room */}
+      {!roomUsed('L1-MEET') && (
+        <group>
+          <Prop url={`${ASSETS}/furniture/meeting_table.glb`} position={C(4, -4)} />
+          {seatsFor('L1-MEET').map((s, i) => (
+            <Prop key={i} url={`${ASSETS}/furniture/chair.glb`} position={s.position} rotation={s.rotation} />
+          ))}
+          <Prop url={`${ASSETS}/furniture/wall_display.glb`} position={[C(4, -7.84)[0], 1.15, C(4, -7.84)[2]]} />
+          <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(0.7, -0.7)} />
+          <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(7.3, -0.7)} />
+        </group>
+      )}
+
+      {/* Discussion room */}
+      {!roomUsed('L1-DISC') && (
+        <group>
+          <Prop url={`${ASSETS}/furniture/sofa.glb`} position={C(1.1, -13.5)} rotation={[0, Math.PI / 2, 0]} />
+          <Prop url={`${ASSETS}/furniture/sofa.glb`} position={C(4.9, -13.5)} rotation={[0, -Math.PI / 2, 0]} />
+          <Prop url={`${ASSETS}/furniture/coffee_table.glb`} position={C(3, -13.5)} />
+          <Prop url={`${ASSETS}/furniture/bookshelf.glb`} position={C(3, -16.0)} />
+          <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(5.35, -15.9)} />
+          <Prop url={`${ASSETS}/furniture/wall_display.glb`} position={[C(3, -10.6)[0], 1.15, C(3, -10.6)[2]]} rotation={[0, Math.PI, 0]} />
+        </group>
+      )}
+
+      {/* Director suite when unused */}
+      {!roomUsed('L1-CEO') && (
+        <group>
+          <Prop url={`${ASSETS}/furniture/desk_exec.glb`} position={C(3.5, -22.3)} />
+          <Prop url={`${ASSETS}/furniture/chair.glb`} position={C(3.5, -21.45)} rotation={[0, Math.PI, 0]} />
+          <Prop url={`${ASSETS}/furniture/bookshelf.glb`} position={C(0.6, -20.2)} rotation={[0, Math.PI / 2, 0]} />
+          <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(6.3, -23.4)} />
+          <Prop url={`${ASSETS}/furniture/wall_display.glb`} position={[C(3.5, -23.84)[0], 1.2, C(3.5, -23.84)[2]]} />
+        </group>
+      )}
+
+      {/* Gallery lounge when unused */}
+      {!roomUsed('L1-GALLERY') && (
+        <group>
+          <Prop url={`${ASSETS}/furniture/sofa.glb`} position={C(23, -2.3)} rotation={[0, Math.PI, 0]} />
+          <Prop url={`${ASSETS}/furniture/coffee_table.glb`} position={C(23, -3.6)} />
+          <Prop url={`${ASSETS}/furniture/bookshelf.glb`} position={C(25.5, -5.6)} rotation={[0, -Math.PI / 2, 0]} />
+          <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(20.6, -0.8)} />
+          <Prop url={`${ASSETS}/furniture/wall_display.glb`} position={[C(23, -0.16)[0], 1.15, C(23, -0.16)[2]]} rotation={[0, Math.PI, 0]} />
+        </group>
+      )}
+
+      {/* Innovation lab when unused */}
+      {!roomUsed('L1-LAB') && (
+        <group>
+          <Prop url={`${ASSETS}/furniture/work_table.glb`} position={C(29, -14.2)} />
+          <Prop url={`${ASSETS}/furniture/work_table.glb`} position={C(29, -12.2)} />
+          <Prop url={`${ASSETS}/furniture/stool.glb`} position={C(27.6, -14.2)} />
+          <Prop url={`${ASSETS}/furniture/stool.glb`} position={C(30.4, -14.2)} />
+          <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(31.2, -10.9)} />
+          <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(26.8, -16.0)} />
+        </group>
+      )}
+
+      {/* Pantry */}
+      <Prop url={`${ASSETS}/furniture/high_table.glb`} position={C(27.8, -2.2)} />
+      <Prop url={`${ASSETS}/furniture/stool.glb`} position={C(27.8, -3.2)} />
+      <Prop url={`${ASSETS}/furniture/stool.glb`} position={C(27.8, -1.2)} />
+      <Prop url={`${ASSETS}/furniture/plant_small.glb`} position={C(26.6, -0.7)} />
+
+      {/* Studio nooks in unmapped department rooms */}
+      {!roomUsed('L1-IMPL') && byId.get('L1-IMPL') && <StudioNook room={byId.get('L1-IMPL')} center={center} />}
+      {!roomUsed('L1-HUGO') && byId.get('L1-HUGO') && <StudioNook room={byId.get('L1-HUGO')} center={center} />}
+      {!roomUsed('L1-NOVA') && byId.get('L1-NOVA') && <StudioNook room={byId.get('L1-NOVA')} center={center} />}
+      {!roomUsed('L1-KEVIN') && byId.get('L1-KEVIN') && <StudioNook room={byId.get('L1-KEVIN')} center={center} />}
+      {!roomUsed('L1-BRUNO') && byId.get('L1-BRUNO') && <StudioNook room={byId.get('L1-BRUNO')} center={center} kind="lounge" />}
+
+      {/* Server room + storage */}
+      {!roomUsed('L1-SERVER') && <ServerRacks center={center} />}
+      {!roomUsed('L1-STORE') && <StorageCrates center={center} />}
+
+      {/* Corridor greenery */}
+      <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(1.0, -17.5)} />
+      <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(31.0, -17.5)} />
+      <Prop url={`${ASSETS}/furniture/plant_small.glb`} position={C(21.0, -9.2)} />
+      <Prop url={`${ASSETS}/furniture/plant_small.glb`} position={C(11.0, -9.2)} />
+      <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={C(15.2, -9.2)} />
+    </group>
+  );
+}
+
+function BrainCore() {
+  const ref = useRef();
+  useFrame(({ clock }) => {
+    if (!ref.current) return;
+    ref.current.rotation.y = clock.elapsedTime * 0.55;
+    ref.current.rotation.x = Math.sin(clock.elapsedTime * 0.7) * 0.16;
+  });
+  return (
+    <mesh ref={ref} castShadow>
+      <icosahedronGeometry args={[0.42, 1]} />
+      <meshStandardMaterial color="#7c6cf6" emissive="#7c6cf6" emissiveIntensity={0.95} metalness={0.35} roughness={0.2} />
+    </mesh>
+  );
+}
+
+function RealOffice({ layout, mapping, view, selectedRoomId, reducedMotion, handlers, onAgent, onRoom, onCabin, onBrain, pending }) {
+  const floorLabels = view === 'floor';
+  const [hoverId, setHoverId] = useState(null);
+  const usedIds = useMemo(() => new Set(mapping.mapped.map((m) => m.physical.id)), [mapping]);
+
+  const makeRoomHandlers = (serverRoom) => ({
+    onClick: (e) => {
+      e.stopPropagation();
+      if (!handlers.allowClick()) return;
+      onRoom(serverRoom);
+    },
+    onPointerOver: (e) => {
+      e.stopPropagation();
+      setHoverId(serverRoom.id);
+      handlers.onHover({ title: serverRoom.name, sub: `${roomSubtitle(serverRoom.desks)} · click to focus` }, e);
+    },
+    onPointerOut: (e) => {
+      e.stopPropagation();
+      setHoverId((cur) => (cur === serverRoom.id ? null : cur));
+      handlers.onHoverOut();
+    },
+  });
+
+  return (
+    <group>
+      <Grounds />
+      <ShellBuilding center={layout.center} />
+      <RealDecor layout={layout} usedIds={usedIds} handlers={handlers} onCabin={onCabin} onBrain={onBrain} pending={pending} view={view} />
+
+      {mapping.mapped.map(({ serverRoom, physical, bounds, seats, partitions, accent }) => {
+        const cx = (bounds.x0 + bounds.x1) / 2;
+        const cz = (bounds.z0 + bounds.z1) / 2;
+        const w = bounds.x1 - bounds.x0;
+        const d = bounds.z1 - bounds.z0;
+        const selected = selectedRoomId === serverRoom.id;
+        const hovered = hoverId === serverRoom.id;
+        const rh = makeRoomHandlers(serverRoom);
+        return (
+          <group key={serverRoom.id} {...rh}>
+            <mesh position={[cx, 0.032, cz]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[w - 0.24, d - 0.24]} />
+              <meshBasicMaterial color={accent} transparent opacity={selected ? 0.16 : hovered ? 0.1 : 0} depthWrite={false} />
+            </mesh>
+            <mesh position={[cx, 0.05, cz]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[w - 0.24, d - 0.24]} />
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+            </mesh>
+            {partitions.map((p, i) => (
+              <PartitionPanel key={i} p={p} selected={selected} />
+            ))}
+            <Prop url={`${ASSETS}/furniture/whiteboard.glb`} position={[cx, 0.55, bounds.z0 + 0.13]} />
+            <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={[bounds.x1 - 0.48, 0, bounds.z0 + 0.45]} scale={0.9} />
+            {w > 6.6 && <Prop url={`${ASSETS}/furniture/plant_small.glb`} position={[bounds.x0 + 0.5, 0, bounds.z1 - 0.5]} />}
+            {seats.length <= 2 && w >= 7.4 && (
+              <group>
+                <Prop url={`${ASSETS}/furniture/sofa.glb`} position={[bounds.x1 - 1.15, 0, cz - 0.5]} rotation={[0, -Math.PI / 2, 0]} />
+                <Prop url={`${ASSETS}/furniture/coffee_table.glb`} position={[bounds.x1 - 2.6, 0, cz - 0.5]} />
+              </group>
+            )}
+            {seats.map((seat) => (
+              <DeskUnit
+                key={seat.agent.agentId}
+                seat={seat}
+                elev={0}
+                showLabel={selected ? seats.length <= 8 : floorLabels && seats.length <= 2}
+                reducedMotion={reducedMotion}
+                selected={selected}
+                labelWidth={floorLabels ? 2.8 : 2.0}
+                onPick={onAgent}
+                onHover={handlers.onHover}
+                onHoverOut={handlers.onHoverOut}
+              />
+            ))}
+            <SpriteLabel
+              title={serverRoom.name}
+              subtitle={roomSubtitle(serverRoom.desks)}
+              accent={accent}
+              position={[cx, 3.35, cz]}
+              width={clamp(w * 0.62, 2.8, 4.4)}
+              visible={view === 'floor'}
+            />
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+/* ── Orbit camera rig with preset transitions ─────────────────────────── */
+
+function presetDistance(preset) {
+  return new THREE.Vector3(...preset.position).distanceTo(new THREE.Vector3(...preset.target));
+}
+
+function computePreset(mode, view, floor, floorCount, roomBounds, compactCount = 0) {
+  if (mode === 'real') {
+    if (view === 'room' && roomBounds) {
+      const shift = Math.min(2.2, roomBounds.w * 0.22 + 0.35);
+      const tx = roomBounds.cx + shift;
+      return {
+        target: [tx, 0.55, roomBounds.cz],
+        position: [
+          tx + 0.5,
+          10.6,
+          roomBounds.cz + Math.max(4.2, roomBounds.d * 0.64 + 0.5),
+        ],
+      };
+    }
+    if (view === 'company') {
+      return { target: [0.4, 1.4, 0.4], position: [20, 22, 31.5] };
+    }
+    return { target: [0.4, 0.2, 0.4], position: [0.4, 21, 24.5] };
+  }
+
+  const baseY = (Math.max(1, floor) - 1) * FLOOR_H;
+  if (view === 'company') {
+    const totalH = Math.max(1, floorCount) * FLOOR_H;
+    const dist = Math.max(46, totalH * 1.42 + 24);
+    const target = [0, totalH * 0.44, 0];
+    const dir = new THREE.Vector3(0.48, 0.43, 0.76).normalize().multiplyScalar(dist);
+    return {
+      target,
+      position: [target[0] + dir.x, target[1] + dir.y, target[2] + dir.z],
+    };
+  }
+  if (view === 'room' && roomBounds) {
+    const shift = Math.min(2.6, roomBounds.w * 0.22 + 0.35);
+    const tx = roomBounds.cx + shift;
+    return {
+      target: [tx, baseY + 0.5, roomBounds.cz],
+      position: [tx + 0.9, baseY + 9.6, roomBounds.cz + 7.4],
+    };
+  }
+  if (compactCount > 0) {
+    const slabW = compactCount * RW + (compactCount - 1) * 0.16 + 0.56;
+    const k = clamp(slabW / (PROC_W + 0.56), 0.66, 1);
+    return {
+      target: [0, baseY + 0.4, 1.35],
+      position: [0, baseY + 0.4 + 16 * k, 1.35 + 17.05 * k],
+    };
+  }
+  return { target: [0, baseY + 0.4, 0], position: [0, baseY + 18.4, 19.8] };
+}
+
+const CameraRig = forwardRef(function CameraRig(
+  { mode, view, floor, floorCount, roomBounds, compactCount, onZoomLevel },
+  ref,
+) {
+  const controls = useRef();
+  const camera = useThree((state) => state.camera);
+  const gl = useThree((state) => state.gl);
+  const tween = useRef(null);
+  const evalTimer = useRef(null);
+  const onZoomRef = useRef(onZoomLevel);
+  onZoomRef.current = onZoomLevel;
+
+  const preset = useMemo(
+    () => computePreset(mode, view, floor, floorCount, roomBounds, compactCount),
+    [mode, view, floor, floorCount, roomBounds, compactCount],
+  );
+  const presetRef = useRef(preset);
+  presetRef.current = preset;
+  const stateRef = useRef({ mode, view, floor, floorCount, roomBounds, compactCount });
+  stateRef.current = { mode, view, floor, floorCount, roomBounds, compactCount };
+
+  const maxDistance = mode === 'real' ? 82 : Math.max(88, floorCount * FLOOR_H * 1.9 + 46);
+
+  const startTween = useCallback(
+    (to, duration = 0.9, kind = 'action') => {
+      const c = controls.current;
+      if (!c) return;
+      tween.current = {
+        fromPos: camera.position.clone(),
+        toPos: new THREE.Vector3(...to.position),
+        fromTarget: c.target.clone(),
+        toTarget: new THREE.Vector3(...to.target),
+        t: 0,
+        dur: duration,
+        kind,
+      };
+      c.enabled = false;
+    },
+    [camera],
+  );
+
+  // Only glide the camera when the logical destination changes — a summary poll
+  // must never yank the camera away from where the operator moved it.
+  const targetKey = `${mode}|${view}|${view === 'floor' ? `${floor}:${compactCount}` : ''}|${view === 'room' ? `${roomBounds?.key || ''}:${compactCount}` : ''}`;
+  const targetKeyRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const c = controls.current;
+    if (!c) return;
+    if (targetKeyRef.current === targetKey) return;
+    const first = targetKeyRef.current === null;
+    targetKeyRef.current = targetKey;
+    if (first) {
+      camera.position.set(...preset.position);
+      c.target.set(...preset.target);
+      c.update();
+      return;
+    }
+    startTween(preset, 0.95, 'zone');
+  }, [targetKey, preset, camera, startTween]);
+
+  useEffect(() => {
+    const el = gl.domElement;
+    const interruptAll = () => {
+      if (!tween.current) return;
+      tween.current = null;
+      if (controls.current) controls.current.enabled = true;
+    };
+    const onWheel = (e) => {
+      // Keep the page from scrolling while the camera is mid-transition
+      // (OrbitControls ignores wheel events while it is disabled).
+      e.preventDefault();
+      if (!tween.current || tween.current.kind === 'zone') return;
+      tween.current = null;
+      if (controls.current) controls.current.enabled = true;
+    };
+    el.addEventListener('pointerdown', interruptAll);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('pointerdown', interruptAll);
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [gl]);
+
+  const evaluateZone = useCallback(() => {
+    const c = controls.current;
+    if (!c || tween.current) return;
+    const st = stateRef.current;
+    const dist = camera.position.distanceTo(c.target);
+    const presetFor = (v, bounds = null) => computePreset(st.mode, v, st.floor, st.floorCount, bounds, st.compactCount);
+    const floorDist = presetDistance(presetFor('floor'));
+    const companyDist = presetDistance(presetFor('company'));
+    // Adjacent zones trade places at the midpoint between their resting camera
+    // distances, so zooming out never snaps the camera back inward.
+    if (st.view === 'company') {
+      if (dist < (floorDist + companyDist) / 2) onZoomRef.current?.('floor');
+      return;
+    }
+    if (st.view === 'floor') {
+      if (dist > (floorDist + companyDist) / 2) {
+        onZoomRef.current?.('company');
+        return;
+      }
+      const roomDist = st.roomBounds ? presetDistance(presetFor('room', st.roomBounds)) : floorDist * 0.5;
+      if (dist < (floorDist + roomDist) / 2) onZoomRef.current?.('room');
+      return;
+    }
+    if (st.roomBounds) {
+      const roomDist = presetDistance(presetFor('room', st.roomBounds));
+      if (dist > Math.min((floorDist + roomDist) / 2, roomDist * 1.7)) onZoomRef.current?.('floor');
+    }
+  }, [camera]);
+
+  useEffect(() => {
+    const c = controls.current;
+    if (!c) return undefined;
+    const onEnd = () => {
+      clearTimeout(evalTimer.current);
+      evalTimer.current = setTimeout(() => evaluateZone(), 150);
+    };
+    c.addEventListener('end', onEnd);
+    return () => {
+      c.removeEventListener('end', onEnd);
+      clearTimeout(evalTimer.current);
+    };
+  }, [evaluateZone]);
+
+  useFrame((_, delta) => {
+    const c = controls.current;
+    if (!c) return;
+    if (tween.current) {
+      const tw = tween.current;
+      tw.t = Math.min(1, tw.t + delta / tw.dur);
+      const k = easeInOutCubic(tw.t);
+      camera.position.lerpVectors(tw.fromPos, tw.toPos, k);
+      c.target.lerpVectors(tw.fromTarget, tw.toTarget, k);
+      camera.lookAt(c.target);
+      if (tw.t >= 1) {
+        tween.current = null;
+        c.enabled = true;
+        c.update();
+      }
+      return;
+    }
+    c.update();
+  });
+
+  useImperativeHandle(ref, () => ({
+    dolly(factor) {
+      const c = controls.current;
+      if (!c) return;
+      const target = c.target.clone();
+      const offset = camera.position.clone().sub(target);
+      const dist = clamp(offset.length() * factor, 3.4, maxDistance);
+      offset.setLength(dist);
+      const next = target.clone().add(offset);
+      startTween({ position: next.toArray(), target: target.toArray() }, 0.34);
+    },
+    rotate(delta) {
+      const c = controls.current;
+      if (!c) return;
+      const target = c.target.clone();
+      const offset = camera.position.clone().sub(target);
+      const sph = new THREE.Spherical().setFromVector3(offset);
+      sph.theta += delta;
+      sph.phi = clamp(sph.phi, 0.16, 1.48);
+      offset.setFromSpherical(sph);
+      const next = target.clone().add(offset);
+      startTween({ position: next.toArray(), target: target.toArray() }, 0.34);
+    },
+    top() {
+      const c = controls.current;
+      if (!c) return;
+      const target = c.target.clone();
+      const dist = camera.position.distanceTo(target);
+      startTween(
+        { position: [target.x, target.y + dist, target.z + 0.02], target: target.toArray() },
+        0.5,
+      );
+    },
+    reset() {
+      startTween(presetRef.current, 0.65);
+    },
+  }));
+
+  return (
+    <OrbitControls
+      ref={controls}
+      makeDefault
+      enableDamping
+      dampingFactor={0.09}
+      enablePan
+      enableZoom
+      enableRotate
+      rotateSpeed={0.62}
+      zoomSpeed={0.85}
+      panSpeed={0.75}
+      screenSpacePanning
+      minDistance={3.2}
+      maxDistance={maxDistance}
+      maxPolarAngle={Math.PI * 0.49}
+      minPolarAngle={0.06}
+      mouseButtons={{ LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }}
+      touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
+    />
+  );
+});
+
+/* ── Procedural multi-floor office (unbounded agents) ─────────────────── */
+
+const PROC_W = 3 * RW + 4 * 0.16;
+const PROC_D = 2 * RD + 2.6 + 3 * 0.16;
+
+function roomSlot(index, compactCount = 0) {
+  const col = index % 3;
+  if (compactCount > 0) {
+    const span = compactCount * RW + (compactCount - 1) * 0.16;
+    const x0 = -span / 2 + col * (RW + 0.16);
+    return { x0, x1: x0 + RW, z0: -RD / 2, z1: RD / 2, cx: x0 + RW / 2, cz: 0, row: 0, col };
+  }
+  const x0 = -PROC_W / 2 + 0.16 + col * (RW + 0.16);
+  const row = Math.floor(index / 3);
+  const z0 = row === 0 ? PROC_D / 2 - 0.16 - RD : -PROC_D / 2 + 0.16;
+  return { x0, x1: x0 + RW, z0, z1: z0 + RD, cx: x0 + RW / 2, cz: z0 + RD / 2, row, col };
+}
+
+const COMPACT_ROW_Z = RD / 2 + 1.3;
+
+const PM = {
+  slab: new THREE.MeshStandardMaterial({ color: '#b9ad98', roughness: 0.88 }),
+  roof: new THREE.MeshStandardMaterial({ color: '#8d8577', roughness: 0.9 }),
+  wall: new THREE.MeshStandardMaterial({ color: '#e4dfd3', roughness: 0.92 }),
+  wallDark: new THREE.MeshStandardMaterial({ color: '#cfc8b9', roughness: 0.92 }),
+  trim: new THREE.MeshStandardMaterial({ color: '#9b7b56', roughness: 0.72 }),
+  corridor: new THREE.MeshStandardMaterial({ color: '#bfc6cf', roughness: 0.86 }),
+  corridorLight: new THREE.MeshStandardMaterial({ color: '#f4e4c1', emissive: '#f8d9a0', emissiveIntensity: 0.55, roughness: 0.5 }),
+  floors: ['#c8bca7', '#bcc4c0', '#c9bfaf', '#c3c5d0', '#cbc2b3', '#cdc5b7'].map(
+    (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }),
+  ),
+  ground: new THREE.MeshStandardMaterial({ color: '#0b1424', roughness: 1 }),
+  desk: new THREE.MeshStandardMaterial({ color: '#b5875c', roughness: 0.68 }),
+  deskLeg: new THREE.MeshStandardMaterial({ color: '#364152', roughness: 0.6, metalness: 0.15 }),
+  monitor: new THREE.MeshStandardMaterial({ color: '#131b2b', roughness: 0.45, metalness: 0.25 }),
+  screen: new THREE.MeshStandardMaterial({ color: '#7fb4f5', emissive: '#3b82f6', emissiveIntensity: 0.85, roughness: 0.35 }),
+  chair: new THREE.MeshStandardMaterial({ color: '#2d3a4e', roughness: 0.8 }),
+  skin: new THREE.MeshStandardMaterial({ color: '#e5bd97', roughness: 0.8 }),
+  hair: new THREE.MeshStandardMaterial({ color: '#2a211b', roughness: 0.9 }),
+  bodies: ['#3b6790', '#4f6b7a', '#6b5b8f', '#7a5a4a', '#3d7a6c', '#7c4b5e'].map(
+    (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85 }),
+  ),
+  frame: new THREE.MeshStandardMaterial({ color: '#ddd5c5', roughness: 0.55, metalness: 0.2 }),
+  glassA: new THREE.MeshStandardMaterial({ color: '#7fb2d9', roughness: 0.16, metalness: 0.45, emissive: '#ffd7a3', emissiveIntensity: 0.16 }),
+  glassB: new THREE.MeshStandardMaterial({ color: '#395e82', roughness: 0.18, metalness: 0.58, emissive: '#6aa3d6', emissiveIntensity: 0.1 }),
+  glassC: new THREE.MeshStandardMaterial({ color: '#9cc6e3', roughness: 0.14, metalness: 0.35, emissive: '#ffe3b8', emissiveIntensity: 0.22 }),
+  roofUnit: new THREE.MeshStandardMaterial({ color: '#6e7684', roughness: 0.7, metalness: 0.25 }),
+  antenna: new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.4, metalness: 0.6 }),
+  beacon: new THREE.MeshStandardMaterial({ color: '#f87171', emissive: '#ef4444', emissiveIntensity: 1.6 }),
+};
+
+const ACCENT_MATS = Object.fromEntries(
+  Object.entries(STATE_COLORS).map(([state, color]) => [
+    state,
+    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.85, roughness: 0.4 }),
+  ]),
+);
+
+function Grounds() {
+  const trees = [[-14, 17], [-9, 21], [10, 20], [15, 16], [-19, 5], [20, 4], [-22, -9], [22, -10], [-16, 26], [17, 27]];
+  return (
+    <group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.32, 0]} receiveShadow>
+        <planeGeometry args={[160, 160]} />
+        <primitive object={PM.ground} attach="material" />
+      </mesh>
+      <mesh position={[0.5, -0.27, 19]} receiveShadow>
+        <boxGeometry args={[26, 0.08, 13]} />
+        <meshStandardMaterial color="#17223a" roughness={0.92} />
+      </mesh>
+      <mesh position={[0.5, -0.225, 17.5]}>
+        <planeGeometry args={[4.8, 17]} />
+        <meshStandardMaterial color="#243453" roughness={0.85} />
+      </mesh>
+      {trees.map(([x, z], i) => (
+        <group key={i} position={[x, -0.28, z]}>
+          <mesh position={[0, 0.9, 0]} castShadow>
+            <cylinderGeometry args={[0.16, 0.22, 1.8, 8]} />
+            <meshStandardMaterial color="#3b2c21" roughness={0.95} />
+          </mesh>
+          <mesh position={[0, 2.5, 0]} castShadow>
+            <icosahedronGeometry args={[1.15, 1]} />
+            <meshStandardMaterial color={i % 2 ? '#1e5b45' : '#23664c'} roughness={0.9} />
+          </mesh>
+          <mesh position={[0.35, 2.05, 0.1]} castShadow>
+            <icosahedronGeometry args={[0.7, 1]} />
+            <meshStandardMaterial color="#1d4f3e" roughness={0.9} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function ProcBuilding({ floors, totalAgents }) {
+  const count = Math.max(1, floors.length);
+  const totalH = count * FLOOR_H;
+  return (
+    <group>
+      {floors.map((f) => {
+        const y0 = (f.number - 1) * FLOOR_H;
+        const glassFor = (seed) => (seed % 5 === 0 ? PM.glassB : seed % 3 === 0 ? PM.glassC : PM.glassA);
+        return (
+          <group key={f.number}>
+            <mesh position={[0, y0 - 0.15, 0]} material={PM.slab} castShadow receiveShadow>
+              <boxGeometry args={[PROC_W + 0.72, 0.3, PROC_D + 0.72]} />
+            </mesh>
+            {[0, 1, 2].map((col) => {
+              const cx = -PROC_W / 2 + 0.16 + col * (RW + 0.16) + RW / 2;
+              return (
+                <group key={col}>
+                  <mesh position={[cx, y0 + 2.08, PROC_D / 2 + 0.02]} material={glassFor(f.number * 3 + col)} castShadow>
+                    <boxGeometry args={[RW - 0.62, 2.95, 0.1]} />
+                  </mesh>
+                  <mesh position={[cx, y0 + 2.08, -PROC_D / 2 - 0.02]} material={glassFor(f.number * 5 + col + 2)} castShadow>
+                    <boxGeometry args={[RW - 0.62, 2.95, 0.1]} />
+                  </mesh>
+                </group>
+              );
+            })}
+            {[0, 1].map((row) => (
+              <group key={row}>
+                {[1, -1].map((side) => (
+                  <mesh
+                    key={side}
+                    position={[side * (PROC_W / 2 + 0.02), y0 + 2.08, row === 0 ? PROC_D / 2 - 0.16 - RD / 2 : -PROC_D / 2 + 0.16 + RD / 2]}
+                    material={glassFor(f.number * 7 + row * 2 + (side > 0 ? 1 : 4))}
+                    castShadow
+                  >
+                    <boxGeometry args={[0.1, 2.95, RD - 0.62]} />
+                  </mesh>
+                ))}
+              </group>
+            ))}
+            {[0, 1, 2, 3].map((i) => {
+              const x = -PROC_W / 2 + 0.16 + i * (RW + 0.16) - (i === 3 ? 0.16 : i === 0 ? -0.16 : 0);
+              return (
+                <group key={i}>
+                  <mesh position={[x, y0 + 2.0, PROC_D / 2 + 0.08]} material={PM.frame} castShadow>
+                    <boxGeometry args={[0.3, 3.72, 0.42]} />
+                  </mesh>
+                  <mesh position={[x, y0 + 2.0, -PROC_D / 2 - 0.08]} material={PM.frame} castShadow>
+                    <boxGeometry args={[0.3, 3.72, 0.42]} />
+                  </mesh>
+                </group>
+              );
+            })}
+            {[-1, 1].map((side) =>
+              [PROC_D / 2, 1.38, -1.38, -PROC_D / 2].map((z, i) => (
+                <mesh key={`${side}:${i}`} position={[side * (PROC_W / 2 + 0.08), y0 + 2.0, z]} material={PM.frame} castShadow>
+                  <boxGeometry args={[0.42, 3.72, 0.36]} />
+                </mesh>
+              )),
+            )}
+          </group>
+        );
+      })}
+
+      <mesh position={[0, totalH + 0.08, 0]} material={PM.roof} castShadow receiveShadow>
+        <boxGeometry args={[PROC_W + 1.3, 0.36, PROC_D + 1.3]} />
+      </mesh>
+      <mesh position={[0, totalH + 0.4, 0]} material={PM.wallDark} castShadow>
+        <boxGeometry args={[PROC_W - 1.6, 0.28, PROC_D - 1.6]} />
+      </mesh>
+      {[[-8, -2], [7.5, -1.5]].map(([x, z], i) => (
+        <mesh key={i} position={[x, totalH + 1.05, z]} material={PM.roofUnit} castShadow>
+          <boxGeometry args={[i ? 4.6 : 5.4, 1.1, 2.6]} />
+        </mesh>
+      ))}
+      <mesh position={[-1, totalH + 2.6, 2.2]} material={PM.antenna} castShadow>
+        <cylinderGeometry args={[0.06, 0.1, 4.4, 8]} />
+      </mesh>
+      <mesh position={[-1, totalH + 4.9, 2.2]} material={PM.beacon}>
+        <sphereGeometry args={[0.16, 12, 12]} />
+      </mesh>
+
+      {/* Entrance */}
+      <mesh position={[0, -0.22, PROC_D / 2 + 1.7]} material={PM.slab} receiveShadow>
+        <boxGeometry args={[10.4, 0.14, 3.4]} />
+      </mesh>
+      <mesh position={[0, 3.25, PROC_D / 2 + 1.35]} material={PM.frame} castShadow>
+        <boxGeometry args={[8.4, 0.26, 2.7]} />
+      </mesh>
+      {[-3.8, 3.8].map((x) => (
+        <mesh key={x} position={[x, 1.55, PROC_D / 2 + 2.45]} material={PM.frame} castShadow>
+          <cylinderGeometry args={[0.15, 0.15, 3.3, 10]} />
+        </mesh>
+      ))}
+      <mesh position={[0, 1.42, PROC_D / 2 + 0.09]}>
+        <boxGeometry args={[4.4, 2.7, 0.12]} />
+        <meshStandardMaterial color="#8ab6dc" roughness={0.15} metalness={0.5} emissive="#ffd9a8" emissiveIntensity={0.28} />
+      </mesh>
+      <SpriteLabel
+        title="Edulari HQ"
+        subtitle={`${floors.length} ${floors.length === 1 ? 'floor' : 'floors'} · ${totalAgents} AI instructors`}
+        accent="#7c6cf6"
+        position={[0, totalH + 5.7, 0]}
+        width={7.6}
+      />
+    </group>
+  );
+}
+
+function RoomWalls({ slot, base, selected }) {
+  const { x0, x1, z0, z1, cx, cz, row } = slot;
+  const t = 0.13;
+  const backH = row === 0 ? 2.15 : 1.55;
+  const frontH = row === 0 ? 0.72 : 1.05;
+  const sideH = 1.35;
+  const wallMat = selected ? PM.trim : PM.wall;
+  return (
+    <group>
+      <mesh position={[cx, base + backH / 2, z0 + t / 2]} material={wallMat} castShadow receiveShadow>
+        <boxGeometry args={[RW, backH, t]} />
+      </mesh>
+      <mesh position={[cx, base + frontH / 2, z1 - t / 2]} material={wallMat} castShadow receiveShadow>
+        <boxGeometry args={[RW, frontH, t]} />
+      </mesh>
+      <mesh position={[x0 + t / 2, base + sideH / 2, cz]} material={wallMat} castShadow receiveShadow>
+        <boxGeometry args={[t, sideH, RD]} />
+      </mesh>
+      <mesh position={[x1 - t / 2, base + sideH / 2, cz]} material={wallMat} castShadow receiveShadow>
+        <boxGeometry args={[t, sideH, RD]} />
+      </mesh>
+    </group>
+  );
+}
+
+function LiteSeat({ seat, base, onAgent, onHover, onHoverOut, allowClick }) {
+  const { agent } = seat;
+  const [dx, dz] = seat.desk;
+  const [sx, sz] = seat.seat;
+  const s = seat.scale ?? 1;
+  const bodyMat = PM.bodies[(agent.name?.charCodeAt(0) || 0) % PM.bodies.length];
+  const accentMat = ACCENT_MATS[agent.state] || ACCENT_MATS.idle;
+  const hoverInfo = {
+    title: agent.name,
+    sub: `${STATE_LABELS[agent.state] || agent.state} · ${agent.subject}${agent.currentTask ? ` · ${agent.currentTask}` : ''}`,
+  };
+  return (
+    <group>
+      <mesh position={[dx, base + 0.74 * s, dz]} material={PM.desk} castShadow receiveShadow>
+        <boxGeometry args={[1.5 * s, 0.06, 0.72 * s]} />
+      </mesh>
+      <mesh position={[dx, base + 0.37 * s, dz - 0.05 * s]} material={PM.deskLeg} castShadow>
+        <boxGeometry args={[1.28 * s, 0.05 * s, 0.58 * s]} />
+      </mesh>
+      <mesh position={[dx - 0.58 * s, base + 0.37 * s, dz]} material={PM.deskLeg} castShadow>
+        <boxGeometry args={[0.07 * s, 0.74 * s, 0.62 * s]} />
+      </mesh>
+      <mesh position={[dx + 0.58 * s, base + 0.37 * s, dz]} material={PM.deskLeg} castShadow>
+        <boxGeometry args={[0.07 * s, 0.74 * s, 0.62 * s]} />
+      </mesh>
+      <mesh position={[dx, base + 0.99 * s, dz - 0.12 * s]} material={PM.monitor} castShadow>
+        <boxGeometry args={[0.58 * s, 0.34 * s, 0.05 * s]} />
+      </mesh>
+      <mesh position={[dx, base + 0.96 * s, dz - 0.095 * s]} material={PM.screen}>
+        <planeGeometry args={[0.5 * s, 0.27 * s]} />
+      </mesh>
+      <mesh position={[dx, base + 0.83 * s, dz - 0.12 * s]} material={PM.deskLeg}>
+        <boxGeometry args={[0.16 * s, 0.18 * s, 0.06 * s]} />
+      </mesh>
+      <mesh position={[sx, base + 0.45 * s, sz]} material={PM.chair} castShadow>
+        <boxGeometry args={[0.46 * s, 0.07 * s, 0.46 * s]} />
+      </mesh>
+      <mesh position={[sx, base + 0.76 * s, sz + 0.2 * s]} material={PM.chair} castShadow>
+        <boxGeometry args={[0.44 * s, 0.56 * s, 0.06 * s]} />
+      </mesh>
+      <group position={[sx, base, sz]}>
+        <mesh position={[0, 0.86, 0]} material={bodyMat} castShadow>
+          <cylinderGeometry args={[0.15, 0.2, 0.52, 10]} />
+        </mesh>
+        <mesh position={[0, 1.24, 0]} material={PM.skin} castShadow>
+          <sphereGeometry args={[0.135, 12, 10]} />
+        </mesh>
+        <mesh position={[0, 1.295, 0.035]} material={PM.hair} castShadow>
+          <sphereGeometry args={[0.14, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
+        </mesh>
+        <mesh position={[0, 1.05, -0.2]} material={accentMat}>
+          <sphereGeometry args={[0.055, 10, 10]} />
+        </mesh>
+        <mesh
+          position={[0, 0.85, 0]}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (allowClick()) onAgent(agent.agentId);
+          }}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            onHover(hoverInfo, e);
+          }}
+          onPointerOut={(e) => {
+            e.stopPropagation();
+            onHoverOut();
+          }}
+        >
+          <boxGeometry args={[0.95, 1.7, 0.95]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+        </mesh>
       </group>
     </group>
   );
 }
 
-function Room({ room, position, detailed, onAgent, onRoom, reducedMotion, highlighted }) {
-  const width = Math.max(4.5, Math.ceil(Math.sqrt(room.desks.length || 1)) * 2.4);
-  const depth = Math.max(4.2, Math.ceil((room.desks.length || 1) / Math.ceil(Math.sqrt(room.desks.length || 1))) * 2.4);
-  const cols = Math.max(1, Math.ceil(Math.sqrt(room.desks.length || 1)));
+function ProcRoom({
+  room, index, floorNo, base, mode, selected, hovered, compactCount,
+  onRoom, onAgent, onHover, onHoverOut, allowClick, reducedMotion,
+}) {
+  const slot = useMemo(() => roomSlot(index, compactCount), [index, compactCount]);
+  const usable = useMemo(
+    () => ({ x0: slot.x0 + 0.58, x1: slot.x1 - 0.58, z0: slot.z0 + 0.6, z1: slot.z1 - 0.58 }),
+    [slot],
+  );
+  const grid = useMemo(
+    () => layoutDesks(usable.x0, usable.x1, usable.z0, usable.z1, room.desks.length),
+    [usable, room.desks.length],
+  );
+  const seats = useMemo(
+    () => grid.seats.map((st, i) => ({ ...st, agent: room.desks[i], scale: grid.scale })),
+    [grid, room.desks],
+  );
+  const accent = roomAccent(room.desks);
+  const w = slot.x1 - slot.x0;
+  const d = slot.z1 - slot.z0;
+  const roomHover = {
+    title: room.name,
+    sub: `${roomSubtitle(room.desks)} · click to focus`,
+  };
 
-  if (!detailed) {
+  const shell = (
+    <group>
+      <mesh position={[slot.cx, base + 0.015, slot.cz]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[w - 0.26, d - 0.26]} />
+        <primitive object={PM.floors[index % PM.floors.length]} attach="material" />
+      </mesh>
+      <mesh position={[slot.cx, base + 0.034, slot.cz]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[(w - 0.8) * 0.78, (d - 1.1) * 0.72]} />
+        <meshStandardMaterial color={index % 2 ? '#a9b1bd' : '#b9ad9c'} roughness={0.95} transparent opacity={0.35} depthWrite={false} />
+      </mesh>
+      <RoomWalls slot={slot} base={base} selected={selected} />
+      {(selected || hovered) && (
+        <mesh position={[slot.cx, base + 0.045, slot.cz]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[w - 0.2, d - 0.2]} />
+          <meshBasicMaterial color={accent} transparent opacity={selected ? 0.16 : 0.08} depthWrite={false} />
+        </mesh>
+      )}
+    </group>
+  );
+
+  if (mode === 'shell') return <group>{shell}</group>;
+
+  if (mode === 'lite') {
     return (
-      <group position={position} onClick={(e) => { e.stopPropagation(); onRoom(room); }}>
-        <mesh receiveShadow>
-          <boxGeometry args={[width, 0.25, depth]} />
-          <meshStandardMaterial color={highlighted ? '#3b4a72' : '#24314e'} />
+      <group
+        onClick={(e) => {
+          e.stopPropagation();
+          if (allowClick()) onRoom(room, floorNo);
+        }}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          onHover(roomHover, e);
+        }}
+        onPointerOut={(e) => {
+          e.stopPropagation();
+          onHoverOut();
+        }}
+      >
+        {shell}
+        <mesh position={[slot.cx, base + 0.06, slot.cz]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[w - 0.2, d - 0.2]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
         </mesh>
-        <mesh position={[0, 0.45, 0]}>
-          <boxGeometry args={[width * 0.8, 0.6, depth * 0.7]} />
-          <meshStandardMaterial color={highlighted ? '#6d5bd0' : '#334266'} emissive={highlighted ? '#6d5bd0' : '#000000'} emissiveIntensity={0.4} />
+        {grid.partitions.map((p, i) => (
+          <PartitionPanel key={i} p={p} elev={base} selected={selected} />
+        ))}
+        {seats.map((seat) => (
+          <LiteSeat
+            key={seat.agent.agentId}
+            seat={seat}
+            base={base}
+            onAgent={onAgent}
+            onHover={onHover}
+            onHoverOut={onHoverOut}
+            allowClick={allowClick}
+          />
+        ))}
+        <SpriteLabel
+          title={room.name}
+          subtitle={roomSubtitle(room.desks)}
+          accent={accent}
+          position={[slot.cx, base + 2.85, slot.cz]}
+          width={2.9}
+        />
+      </group>
+    );
+  }
+
+  /* Full real-asset room (selected room, max 24 agents) */
+  const showLabels = seats.length <= 8;
+  return (
+    <group>
+      {shell}
+      {grid.partitions.map((p, i) => (
+        <PartitionPanel key={i} p={p} elev={base} selected />
+      ))}
+      <Prop url={`${ASSETS}/furniture/whiteboard.glb`} position={[slot.cx, base + 0.55, slot.z0 + 0.2]} />
+      <Prop url={`${ASSETS}/furniture/plant_large.glb`} position={[slot.x1 - 0.62, base, slot.z0 + 0.6]} scale={0.9} />
+      <Prop url={`${ASSETS}/furniture/bookshelf.glb`} position={[slot.x0 + 0.58, base, slot.z0 + 0.72]} rotation={[0, Math.PI / 2, 0]} scale={0.82} />
+      {seats.map((seat) => (
+        <DeskUnit
+          key={seat.agent.agentId}
+          seat={seat}
+          elev={base}
+          showLabel={showLabels}
+          labelWidth={2.0}
+          reducedMotion={reducedMotion}
+          selected
+          onPick={onAgent}
+          onHover={onHover}
+          onHoverOut={onHoverOut}
+        />
+      ))}
+    </group>
+  );
+}
+
+function ProcHubs({ base, z = 0, spread = 4.6, onCabin, onBrain, pending, allowClick, onHover, onHoverOut }) {
+  return (
+    <group>
+      <group
+        position={[-spread, base + 1.25, z]}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (allowClick()) onBrain();
+        }}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          onHover({ title: 'Shared Brain', sub: 'Work assignment hub · click to open' }, e);
+        }}
+        onPointerOut={(e) => {
+          e.stopPropagation();
+          onHoverOut();
+        }}
+      >
+        <BrainCore />
+        <mesh position={[0, -1.2, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.5, 0.57, 36]} />
+          <meshBasicMaterial color="#a5b4fc" transparent opacity={0.65} side={THREE.DoubleSide} />
         </mesh>
-        <Html position={[0, 1.6, 0]} center distanceFactor={14}>
-          <button type="button" className="office-room-sign" onClick={() => onRoom(room)}>
-            {room.name}<span>{room.desks.length} agents</span>
-          </button>
-        </Html>
+        <mesh>
+          <sphereGeometry args={[0.62, 12, 12]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+        </mesh>
+        <SpriteLabel title="Shared Brain" subtitle="Work assignment" accent="#818cf8" position={[0, 1.05, 0]} width={1.9} />
+      </group>
+      <group
+        position={[spread, base, z]}
+        scale={0.82}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (allowClick()) onCabin();
+        }}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          onHover({ title: 'Command cabin', sub: pending > 0 ? `${pending} awaiting approval · click to review` : 'Approvals desk · click to open' }, e);
+        }}
+        onPointerOut={(e) => {
+          e.stopPropagation();
+          onHoverOut();
+        }}
+      >
+        <Prop url={`${ASSETS}/furniture/desk_exec.glb`} position={[0, 0, 0]} />
+        <Prop url={`${ASSETS}/furniture/chair.glb`} position={[0, 0, 0.85]} rotation={[0, Math.PI, 0]} />
+        {pending > 0 && (
+          <mesh position={[1.15, 1.35, -0.1]}>
+            <sphereGeometry args={[0.14, 14, 14]} />
+            <meshStandardMaterial color="#f87171" emissive="#f87171" emissiveIntensity={1.4} />
+          </mesh>
+        )}
+        <mesh position={[0, 1.15, 0]}>
+          <boxGeometry args={[2.9, 2.6, 2.0]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+        </mesh>
+        <SpriteLabel title="Command cabin" subtitle={pending > 0 ? `${pending} awaiting approval` : 'Approvals'} accent="#f472b6" position={[0, 2.7, 0]} width={2.5} />
+      </group>
+    </group>
+  );
+}
+
+function ProcFloor({
+  floorData, floorNo, base, view, activeRoomId, reducedMotion, onAgent, onRoom,
+  onHover, onHoverOut, allowClick, onCabin, onBrain, pending,
+}) {
+  const rooms = floorData?.rooms || [];
+  const compact = rooms.length > 0 && rooms.length <= 3;
+  const compactCount = compact ? rooms.length : 0;
+  const corridorZ = compact ? COMPACT_ROW_Z : 0;
+  const slabWidth = compact ? rooms.length * RW + (rooms.length - 1) * 0.16 + 0.56 : PROC_W + 0.56;
+  const slab = compact
+    ? { position: [0, base - 0.15, 1.3], args: [slabWidth, 0.3, RD + 2.6 + 0.56] }
+    : { position: [0, base - 0.15, 0], args: [PROC_W + 0.56, 0.3, PROC_D + 0.56] };
+  return (
+    <group>
+      <mesh position={slab.position} material={PM.slab} castShadow receiveShadow>
+        <boxGeometry args={slab.args} />
+      </mesh>
+      <mesh position={[0, base + 0.012, corridorZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[slabWidth - 0.2, 2.5]} />
+        <primitive object={PM.corridor} attach="material" />
+      </mesh>
+      <mesh position={[0, base + 0.03, corridorZ + 0.72]}>
+        <boxGeometry args={[slabWidth - 3.4, 0.016, 0.07]} />
+        <primitive object={PM.corridorLight} attach="material" />
+      </mesh>
+      <mesh position={[0, base + 0.03, corridorZ - 0.72]}>
+        <boxGeometry args={[slabWidth - 3.4, 0.016, 0.07]} />
+        <primitive object={PM.corridorLight} attach="material" />
+      </mesh>
+      {rooms.map((room, i) => {
+        const selected = view === 'room' && room.id === activeRoomId;
+        const mode = view === 'room' ? (selected ? 'full' : 'shell') : 'lite';
+        return (
+          <ProcRoom
+            key={room.id}
+            room={room}
+            index={i}
+            floorNo={floorNo}
+            base={base}
+            mode={mode}
+            selected={selected}
+            hovered={false}
+            compactCount={compactCount}
+            onRoom={onRoom}
+            onAgent={onAgent}
+            onHover={onHover}
+            onHoverOut={onHoverOut}
+            allowClick={allowClick}
+            reducedMotion={reducedMotion}
+          />
+        );
+      })}
+      {floorNo === 1 && (
+        <ProcHubs
+          base={base}
+          z={corridorZ}
+          spread={compact ? Math.min(4.6, slabWidth / 2 - 1.5) : 4.6}
+          onCabin={onCabin}
+          onBrain={onBrain}
+          pending={pending}
+          allowClick={allowClick}
+          onHover={onHover}
+          onHoverOut={onHoverOut}
+        />
+      )}
+    </group>
+  );
+}
+
+function ProcOffice({
+  floors, selectedFloor, view, activeRoomId, reducedMotion, handlers,
+  onAgent, onRoom, onCabin, onBrain, pending, totalAgents,
+}) {
+  const floorNo = floors.some((f) => f.number === selectedFloor) ? selectedFloor : floors[0]?.number || 1;
+  const floorData = floors.find((f) => f.number === floorNo) || floors[0];
+  const base = (floorNo - 1) * FLOOR_H;
+
+  if (view === 'company') {
+    return (
+      <group>
+        <Grounds />
+        <ProcBuilding floors={floors} totalAgents={totalAgents} />
       </group>
     );
   }
 
   return (
-    <group position={position}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[width, depth]} />
-        <meshStandardMaterial color="#2f4166" emissive="#1c2942" emissiveIntensity={0.7} roughness={0.9} />
+    <group>
+      <mesh position={[0, base - 0.34, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[170, 170]} />
+        <primitive object={PM.ground} attach="material" />
       </mesh>
-      {/* back and side glass walls */}
-      <mesh position={[0, 1.3, -depth / 2]}>
-        <boxGeometry args={[width, 2.6, 0.1]} />
-        <meshStandardMaterial color="#536ba0" emissive="#2c3d66" emissiveIntensity={0.6} transparent opacity={0.7} roughness={0.15} metalness={0.25} />
-      </mesh>
-      <mesh position={[-width / 2, 1.3, 0]}>
-        <boxGeometry args={[0.1, 2.6, depth]} />
-        <meshStandardMaterial color="#3b4f78" transparent opacity={0.5} />
-      </mesh>
-      <mesh position={[0, 2.62, -depth / 2]}>
-        <boxGeometry args={[width, 0.08, 0.14]} />
-        <meshStandardMaterial color="#7c6cf6" emissive="#7c6cf6" emissiveIntensity={0.8} />
-      </mesh>
-      <Model url={`${ASSETS}/furniture/whiteboard.glb`} position={[-width / 2 + 0.7, 0, -depth / 2 + 0.4]} />
-      <Model url={`${ASSETS}/furniture/plant_large.glb`} position={[width / 2 - 0.5, 0, -depth / 2 + 0.5]} />
-      <Html position={[0, 2.95, -depth / 2]} center distanceFactor={11}>
-        <button type="button" className="office-room-sign" onClick={() => onRoom(room)}>
-          {room.name}<span>{room.desks.length} agents</span>
-        </button>
-      </Html>
-      {room.desks.map((agent, i) => (
-        <DeskSet
-          key={agent.agentId}
-          agent={agent}
-          position={[(i % cols) * 2.3 - ((cols - 1) * 2.3) / 2, 0, Math.floor(i / cols) * 2.3 - 0.7]}
-          onAgent={onAgent}
-          reducedMotion={reducedMotion}
-        />
-      ))}
+      <ProcFloor
+        floorData={floorData}
+        floorNo={floorNo}
+        base={base}
+        view={view}
+        activeRoomId={activeRoomId}
+        reducedMotion={reducedMotion}
+        onAgent={onAgent}
+        onRoom={onRoom}
+        onHover={handlers.onHover}
+        onHoverOut={handlers.onHoverOut}
+        allowClick={handlers.allowClick}
+        onCabin={onCabin}
+        onBrain={onBrain}
+        pending={pending}
+      />
     </group>
   );
 }
 
-function Entrance({ pending, onCabin }) {
-  const left = useRef();
-  const right = useRef();
-  useFrame(() => {
-    if (!left.current || !right.current) return;
-    left.current.rotation.y = THREE.MathUtils.lerp(left.current.rotation.y, -0.85, 0.04);
-    right.current.rotation.y = THREE.MathUtils.lerp(right.current.rotation.y, 0.85, 0.04);
-  });
-  return (
-    <group position={[0, 0, 7]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[7, 3]} />
-        <meshStandardMaterial color="#202c45" />
-      </mesh>
-      <Model url={`${ASSETS}/furniture/reception_desk.glb`} position={[-2.2, 0, 0.6]} />
-      <mesh position={[0, 1.6, -1.45]}>
-        <boxGeometry args={[4.2, 3.2, 0.2]} />
-        <meshStandardMaterial color="#111a2c" />
-      </mesh>
-      <mesh ref={left} position={[-1.05, 1.5, -1.33]}>
-        <boxGeometry args={[2.1, 3, 0.12]} />
-        <meshStandardMaterial color="#324260" metalness={0.4} roughness={0.35} />
-      </mesh>
-      <mesh ref={right} position={[1.05, 1.5, -1.33]}>
-        <boxGeometry args={[2.1, 3, 0.12]} />
-        <meshStandardMaterial color="#324260" metalness={0.4} roughness={0.35} />
-      </mesh>
-      <mesh position={[0, 3.3, -1.45]}>
-        <boxGeometry args={[4.6, 0.12, 0.3]} />
-        <meshStandardMaterial color="#7c6cf6" emissive="#7c6cf6" emissiveIntensity={1} />
-      </mesh>
-      <Html position={[0, 3.75, -1.45]} center distanceFactor={12}>
-        <div className="office-hub-label">Edulari · AI Instructor Headquarters</div>
-      </Html>
-      <group position={[3.4, 0, 0.6]} onClick={(e) => { e.stopPropagation(); onCabin(); }}>
-        <Model url={`${ASSETS}/furniture/desk_exec.glb`} position={[0, 0, 0]} />
-        <Model url={`${ASSETS}/furniture/chair.glb`} position={[0, 0, 0.9]} rotation={[0, Math.PI, 0]} />
-        {pending > 0 && (
-          <mesh position={[0, 1.6, 0]}>
-            <sphereGeometry args={[0.16, 16, 16]} />
-            <meshStandardMaterial color="#f87171" emissive="#f87171" emissiveIntensity={1.2} />
-          </mesh>
-        )}
-        <Html position={[0, 2.1, 0]} center distanceFactor={12}>
-          <button type="button" className="office-hub-label" onClick={onCabin}>
-            Command cabin{pending > 0 ? ` · ${pending} waiting` : ''}
-          </button>
-        </Html>
-      </group>
-    </group>
+/* ── Top-level scene ──────────────────────────────────────────────────── */
+
+const Office3D = forwardRef(function Office3D(
+  { summary, view, selectedFloor, roomFocus, onAgent, onRoom, onCabin, onBrain, onZoomLevel, reducedMotion, pending = 0, apiRef },
+  ref,
+) {
+  const layout = summary?.layout;
+  const floors = layout?.floors || [];
+  const roomFocusId = roomFocus?.id || null;
+  const rootRef = useRef();
+  const cameraRef = useRef();
+  const dragRef = useRef({ moved: false });
+
+  const agents = useMemo(
+    () => floors.flatMap((f) => f.rooms.flatMap((r) => r.desks)),
+    [floors],
   );
-}
+  const totalAgents = agents.length;
 
-function Brain({ position, pulsing, onClick }) {
-  const core = useRef();
-  useFrame(({ clock }) => {
-    if (core.current && pulsing) core.current.rotation.y = clock.elapsedTime * 0.5;
-  });
-  return (
-    <group position={position} onClick={(e) => { e.stopPropagation(); onClick(); }}>
-      <mesh ref={core}>
-        <icosahedronGeometry args={[0.5, 2]} />
-        <meshStandardMaterial color="#7c6cf6" emissive="#7c6cf6" emissiveIntensity={1} metalness={0.3} roughness={0.2} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.8, 0.86, 48]} />
-        <meshBasicMaterial color="#a5b4fc" transparent opacity={0.7} side={THREE.DoubleSide} />
-      </mesh>
-      {position && <Html position={[0, 1.2, 0]} center distanceFactor={12}>
-        <button type="button" className="office-hub-label" onClick={onClick}>Shared Brain</button>
-      </Html>}
-    </group>
+  // Use the detailed real shell while the server's rooms fit comfortably in
+  // the physical team rooms; otherwise build the procedural office instead.
+  const mapping = useMemo(
+    () => (layout && floors.length === 1 && totalAgents <= REAL_MAX_AGENTS
+      ? mapRealRooms(OFFICE_LAYOUT, floors[0]?.rooms || [])
+      : null),
+    [layout, floors, totalAgents],
   );
-}
+  const real = Boolean(mapping);
 
-function FlowLines({ rooms, working }) {
-  const refs = useRef([]);
-  useFrame(({ clock }) => {
-    if (!working) return;
-    refs.current.forEach((m, i) => {
-      if (m) m.material.opacity = 0.25 + Math.abs(Math.sin(clock.elapsedTime * 2 + i)) * 0.5;
-    });
-  });
-  return rooms.map((room, i) => (
-    <mesh key={room.id} ref={(el) => { refs.current[i] = el; }} position={[room._x / 2, 0.02, room._z / 2]}>
-      <boxGeometry args={[Math.max(0.02, Math.abs(room._x)), 0.01, Math.max(0.02, Math.abs(room._z))]} />
-      <meshBasicMaterial color="#7c6cf6" transparent opacity={0.3} />
-    </mesh>
-  ));
-}
+  const activeServerRoom = useMemo(() => {
+    if (!roomFocusId || roomFocus?.floor !== selectedFloor) return null;
+    const f = floors.find((x) => x.number === selectedFloor);
+    return f?.rooms.find((r) => r.id === roomFocusId) || null;
+  }, [roomFocusId, roomFocus?.floor, selectedFloor, floors]);
 
-function CameraRig({ view, reducedMotion, real, focus }) {
-  const { camera } = useThree();
-  const target = useMemo(() => {
+  const compactCount = useMemo(() => {
+    if (real) return 0;
+    const f = floors.find((x) => x.number === selectedFloor);
+    const n = f?.rooms.length || 0;
+    return n > 0 && n <= 3 ? n : 0;
+  }, [real, floors, selectedFloor]);
+
+  const cameraRoom = useMemo(() => {
+    if (!roomFocusId || !activeServerRoom) return null;
     if (real) {
-      const o = Math.max(0, focus[0]), z = focus[2];
-      if (view === 'room') return [o, 5, z + 7];
-      if (view === 'floor') return [o, 7, z + 10];
-      return [o, 12, z + 17];
+      const m = mapping?.mapped.find((x) => x.serverRoom.id === activeServerRoom.id);
+      if (!m) return null;
+      const b = m.bounds;
+      return {
+        key: `real:${activeServerRoom.id}`,
+        cx: (b.x0 + b.x1) / 2,
+        cz: (b.z0 + b.z1) / 2,
+        w: b.x1 - b.x0,
+        d: b.z1 - b.z0,
+      };
     }
-    if (view === 'room') return [0, 5, 8];
-    if (view === 'floor') return [0, 8, 11];
-    return [0, 12, 16];
-  }, [view, real]);
-  const frames = useRef(0);
-  useEffect(() => { frames.current = reducedMotion ? 1 : 45; }, [view, reducedMotion]);
-  useFrame(() => {
-    if (frames.current <= 0) return;
-    const goal = new THREE.Vector3(...target);
-    if (reducedMotion || frames.current === 1) camera.position.copy(goal);
-    else camera.position.lerp(goal, 0.1);
-    const look = real ? new THREE.Vector3(focus[0], 0, focus[2]) : new THREE.Vector3(0, 0, 0);
-    camera.lookAt(look);
-    frames.current -= 1;
-  });
-  return <OrbitControls makeDefault target={real ? [focus[0], 0, focus[2]] : [0, 0, 0]} enableDamping={!reducedMotion} minDistance={4} maxDistance={70} maxPolarAngle={Math.PI / 2.1} />;
-}
+    const f = floors.find((x) => x.number === selectedFloor);
+    const idx = f ? f.rooms.findIndex((r) => r.id === activeServerRoom.id) : -1;
+    if (idx < 0) return null;
+    const slot = roomSlot(idx, compactCount);
+    return {
+      key: `proc:${selectedFloor}:${activeServerRoom.id}`,
+      cx: slot.cx,
+      cz: slot.cz,
+      w: RW,
+      d: RD,
+    };
+  }, [roomFocusId, activeServerRoom, real, mapping, floors, selectedFloor, compactCount]);
 
-function assignSeats(layout, agents) {
-  const bySubject = new Map();
-  for (const agent of agents) {
-    if (!bySubject.has(agent.subject)) bySubject.set(agent.subject, []);
-    bySubject.get(agent.subject).push(agent);
-  }
-  const used = new Set();
-  const result = [];
-  for (const [subject, members] of [...bySubject.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const room = layout.rooms.find((r) => r.seats.length >= members.length && !used.has(r.id))
-      || layout.rooms.find((r) => !used.has(r.id));
-    if (!room) continue;
-    used.add(room.id);
-    members.forEach((agent, i) => result.push({ agent, room, seat: room.seats[i % room.seats.length] }));
-  }
-  return { result, rooms: [...used].map((id) => layout.rooms.find((r) => r.id === id)) };
-}
+  const effectiveView = view === 'room' && cameraRoom ? 'room' : view === 'company' ? 'company' : 'floor';
 
-function RealOffice({ layout, agents, reducedMotion, onAgent, onRoom, onBrain, pending }) {
-  const assignments = useMemo(() => assignSeats(layout, agents), [agents, layout]);
-
-  return (
-    <group position={[-layout.center[0], 0, -layout.center[2]]}>
-      <Model url={`${ASSETS}/building/building-L1.glb`} position={[0, 0, 0]} />
-      {assignments.rooms.map((room) => (
-        <group key={room.id}>
-          <pointLight position={[room.center[0], 2.6, room.center[1]]} intensity={18} distance={12} color="#fef3c7" />
-          <Html position={[room.center[0], 3.5, room.center[1]]} center distanceFactor={16}>
-            <button type="button" className="office-room-sign" onClick={() => onRoom({ ...room, name: room.name, desks: assignments.result.filter((a) => a.room.id === room.id).map((a) => a.agent) })}>
-              {room.name}<span>{assignments.result.filter((a) => a.room.id === room.id).length} agents</span>
-            </button>
-          </Html>
-        </group>
-      ))}
-      {assignments.result.map(({ agent, seat }) => (
-        <AgentAvatar
-          key={agent.agentId}
-          agent={agent}
-          position={[seat[0], 0.8, seat[1]]}
-          onAgent={onAgent}
-          reducedMotion={reducedMotion}
-        />
-      ))}
-      <Brain position={[layout.rooms.find((r) => r.id === 'L1-LOBBY')?.center?.[0] ?? 4, 0.9, layout.rooms.find((r) => r.id === 'L1-LOBBY')?.center?.[1] ?? -4]} pulsing={Boolean(agents.some((a) => a.state === 'working'))} onClick={onBrain} />
-      {pending > 0 && <mesh position={[26, 1.8, -4]}><sphereGeometry args={[0.18, 16, 16]} /><meshStandardMaterial color="#f87171" emissive="#f87171" emissiveIntensity={1.2} /></mesh>}
-    </group>
-  );
-}
-
-function Scene(props) {
-  const { summary, view, selectedFloor, reducedMotion, onAgent, onRoom, onCabin, onBrain } = props;
-  const [layout, setLayout] = useState(null);
+  const api = useMemo(() => ({
+    dolly: (factor) => cameraRef.current?.dolly(factor),
+    rotate: (delta) => cameraRef.current?.rotate(delta),
+    top: () => cameraRef.current?.top(),
+    reset: () => cameraRef.current?.reset(),
+  }), []);
+  useImperativeHandle(ref, () => api, [api]);
   useEffect(() => {
-    fetch(`${ASSETS}/layout.json`).then((r) => r.json()).then(setLayout).catch(() => setLayout(null));
-  }, []);
-  const floors = summary?.layout?.floors || [];
-  const rooms = view === 'floor'
-    ? (floors.find((f) => f.number === selectedFloor)?.rooms || [])
-    : floors.flatMap((f) => f.rooms);
-  const agents = floors.flatMap((f) => f.rooms.flatMap((r) => r.desks));
-  const seatCount = layout?.rooms.reduce((sum, r) => sum + r.seats.length, 0) || 0;
-  const useReal = Boolean(layout && agents.length > 0 && agents.length <= seatCount);
-  const focus = useMemo(() => {
-    if (!useReal || !layout) return [0, 0, 0];
-    const { result } = assignSeats(layout, agents);
-    if (!result.length) return [0, 0, 0];
-    const x = result.reduce((s, a) => s + a.seat[0], 0) / result.length - layout.center[0];
-    const z = result.reduce((s, a) => s + a.seat[1], 0) / result.length - layout.center[2];
-    return [Number(x.toFixed(2)), 0, Number(z.toFixed(2))];
-  }, [useReal, layout, agents]);
-  const detailed = view !== 'company';
-  const cols = Math.max(1, Math.ceil(Math.sqrt(rooms.length || 1)));
-  const spread = detailed ? 6.4 : 5.2;
-  const placed = rooms.map((room, i) => ({
-    ...room,
-    _x: ((i % cols) - (cols - 1) / 2) * spread,
-    _z: (Math.floor(i / cols) - (Math.ceil(rooms.length / cols) - 1) / 2) * spread - 2,
-  }));
+    if (!apiRef) return undefined;
+    apiRef.current = api;
+    return () => { apiRef.current = null; };
+  }, [apiRef, api]);
+
+  const [tip, setTip] = useState(null);
+  const handlers = useMemo(
+    () => ({
+      allowClick: () => !dragRef.current?.moved,
+      onHover: (info, e) => {
+        const root = rootRef.current;
+        if (!root) return;
+        const rect = root.getBoundingClientRect();
+        const ne = e?.nativeEvent || e;
+        const x = (ne?.clientX ?? rect.left + rect.width / 2) - rect.left;
+        const y = (ne?.clientY ?? rect.top + rect.height / 2) - rect.top;
+        setTip({ ...info, x: clamp(x, 12, Math.max(12, rect.width - 262)), y: clamp(y, 12, Math.max(12, rect.height - 74)) });
+      },
+      onHoverOut: () => setTip(null),
+    }),
+    [],
+  );
+
+  useEffect(() => { setTip(null); }, [view, selectedFloor, roomFocusId]);
+
+  if (!layout) {
+    return <div className="office-loading">Connecting to the office…</div>;
+  }
+  if (!floors.length) {
+    return (
+      <div className="office-empty">
+        <div className="office-empty-card">
+          <span className="office-empty-mark" aria-hidden="true">AI</span>
+          <strong>The office is ready for its first instructor</strong>
+          <p className="muted">Create an agent and its department room, desks and floor will appear here automatically.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const activeRoomId = activeServerRoom?.id || null;
 
   return (
-    <>
-      <color attach="background" args={['#080c16']} />
-      <fog attach="fog" args={['#080c16', 28, 85]} />
-      <Environment resolution={256}>
-        <Lightformer form="rect" intensity={5} color="#ffffff" position={[0, 6, -8]} scale={[14, 8, 1]} />
-        <Lightformer form="rect" intensity={3} color="#c7d2fe" position={[-7, 3, 0]} rotation-y={Math.PI / 2} scale={[12, 4, 1]} />
-        <Lightformer form="rect" intensity={3} color="#c7d2fe" position={[7, 3, 0]} rotation-y={-Math.PI / 2} scale={[12, 4, 1]} />
-        <Lightformer form="rect" intensity={2} color="#fde68a" position={[0, 8, 6]} rotation-x={Math.PI / 2} scale={[12, 8, 1]} />
-      </Environment>
-      <ambientLight intensity={3} />
-      <hemisphereLight args={['#e0e7ff', '#334155', 3]} />
-      <directionalLight position={[10, 18, 10]} intensity={5} castShadow shadow-mapSize={[2048, 2048]} />
-      <pointLight position={[0, 7, 0]} intensity={60} distance={32} color="#c7d2fe" />
-      <CameraRig view={view} reducedMotion={reducedMotion} real={useReal} focus={focus} />
-      {useReal ? (
-        <RealOffice
-          layout={layout}
-          agents={agents}
-          view={view}
-          reducedMotion={reducedMotion}
-          onAgent={onAgent}
-          onRoom={onRoom}
-          onBrain={onBrain}
-          pending={summary?.counters?.pendingApprovals || 0}
+    <div
+      ref={rootRef}
+      className="office3d-root"
+      onPointerDownCapture={(e) => {
+        dragRef.current = { x: e.clientX, y: e.clientY, moved: false };
+      }}
+      onPointerMoveCapture={(e) => {
+        const d = dragRef.current;
+        if (!d || d.moved) return;
+        if (Math.hypot(e.clientX - (d.x ?? e.clientX), e.clientY - (d.y ?? e.clientY)) > 6) d.moved = true;
+      }}
+    >
+      <Canvas
+        shadows
+        dpr={[1, 1.75]}
+        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.02 }}
+        camera={{ fov: 42, near: 0.1, far: 750, position: [0.4, 18.5, 21.5] }}
+      >
+        <color attach="background" args={['#091120']} />
+        <fog attach="fog" args={['#091120', 64, 250]} />
+        <ambientLight intensity={0.45} />
+        <hemisphereLight args={['#e6efff', '#27364d', 1.05]} />
+        <directionalLight
+          position={[28, 56, 34]}
+          intensity={2.35}
+          color="#fff4e2"
+          castShadow
+          shadow-mapSize={[2048, 2048]}
+          shadow-bias={-0.0004}
+          shadow-camera-left={-40}
+          shadow-camera-right={40}
+          shadow-camera-top={46}
+          shadow-camera-bottom={-38}
+          shadow-camera-near={1}
+          shadow-camera-far={190}
         />
-      ) : (
-        <>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-            <planeGeometry args={[90, 90]} />
-            <meshStandardMaterial color="#0d1423" roughness={1} />
-          </mesh>
-          <ContactShadows position={[0, 0, 0]} opacity={0.5} scale={50} blur={2.5} far={14} />
-          <Entrance pending={summary?.counters?.pendingApprovals || 0} onCabin={onCabin} />
-          <Brain position={[0, 0.9, 0]} pulsing={Boolean(summary?.counters?.working)} onClick={onBrain} />
-          <FlowLines rooms={placed} working={Boolean(summary?.counters?.working)} />
-          {placed.map((room) => (
-            <group key={room.id}>
-              <pointLight position={[room._x, 3.2, room._z]} intensity={12} distance={9} color="#f8fafc" />
-              <Room
-                room={room}
-                position={[room._x, 0, room._z]}
-                detailed={detailed}
-                onAgent={onAgent}
-                onRoom={onRoom}
+        <directionalLight position={[-24, 22, -20]} intensity={0.65} color="#a8c8f5" />
+        <Suspense fallback={null}>
+          <Environment files={`${ASSETS}/hdri/studio_small_09_1k.hdr`} environmentIntensity={0.5} />
+          <CameraRig
+            ref={cameraRef}
+            mode={real ? 'real' : 'proc'}
+            view={effectiveView}
+            floor={selectedFloor}
+            floorCount={floors.length}
+            roomBounds={cameraRoom}
+            compactCount={compactCount}
+            onZoomLevel={onZoomLevel}
+          />
+          {real ? (
+            <>
+              <Grounds />
+              <RealOffice
+                layout={OFFICE_LAYOUT}
+                mapping={mapping}
+                view={effectiveView}
+                selectedRoomId={activeServerRoom?.id || null}
                 reducedMotion={reducedMotion}
-                highlighted={room.desks.some((d) => d.state === 'error' || d.state === 'waiting')}
+                handlers={handlers}
+                onAgent={onAgent}
+                onRoom={(room) => onRoom(room, 1)}
+                onCabin={onCabin}
+                onBrain={onBrain}
+                pending={pending}
               />
-            </group>
-          ))}
-        </>
-      )}
-    </>
+              <SpriteLabel
+                title="Edulari HQ"
+                subtitle="Virtual campus · Floor 1"
+                accent="#7c6cf6"
+                position={[0.5, 6.6, 0.5]}
+                width={5.2}
+                visible={effectiveView === 'company'}
+              />
+            </>
+          ) : (
+            <ProcOffice
+              floors={floors}
+              selectedFloor={selectedFloor}
+              view={effectiveView}
+              activeRoomId={activeRoomId}
+              reducedMotion={reducedMotion}
+              handlers={handlers}
+              onAgent={onAgent}
+              onRoom={onRoom}
+              onCabin={onCabin}
+              onBrain={onBrain}
+              pending={pending}
+              totalAgents={totalAgents}
+            />
+          )}
+        </Suspense>
+      </Canvas>
+      {tip ? (
+        <div className="office-tip" style={{ left: tip.x, top: tip.y }} role="tooltip">
+          <strong>{tip.title}</strong>
+          {tip.sub ? <span>{tip.sub}</span> : null}
+        </div>
+      ) : null}
+    </div>
   );
-}
+});
 
-export default function Office3D(props) {
-  return (
-    <Canvas shadows dpr={[1, 1.75]} camera={{ position: [0, 8, 11], fov: 42 }} gl={{ antialias: true, toneMapping: THREE.NoToneMapping }}>
-      <Suspense fallback={null}>
-        <Scene {...props} />
-      </Suspense>
-    </Canvas>
-  );
-}
-
-useGLTF.preload(`${ASSETS}/furniture/desk.glb`);
-useGLTF.preload(`${ASSETS}/furniture/chair.glb`);
-useGLTF.preload(`${ASSETS}/characters/ch-architect.glb`);
+export default Office3D;
