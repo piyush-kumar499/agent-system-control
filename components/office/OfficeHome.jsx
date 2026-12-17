@@ -39,7 +39,7 @@ export default function OfficeHome() {
   const escalations = useOfficePoll('/api/escalations', 8000);
   const activity = useOfficePoll('/api/office/activity?limit=12', 8000);
 
-  const [view, setView] = useState('company');
+  const [view, setView] = useState('floor');
   const [floor, setFloor] = useState(1);
   const [mode, setMode] = useState('3d');
   const [agentId, setAgentId] = useState(null);
