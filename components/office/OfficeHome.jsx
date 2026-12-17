@@ -16,6 +16,11 @@ const Office3D = dynamic(() => import('./Office3D'), {
   loading: () => <div className="office-loading">Loading 3D office…</div>,
 });
 
+const Possession = dynamic(() => import('./Possession'), {
+  ssr: false,
+  loading: () => <div className="office-loading office-loading--possession">Entering the 3D office…</div>,
+});
+
 const REAL_MAX_AGENTS = 25;
 
 const PIPELINE = [
@@ -71,6 +76,7 @@ export default function OfficeHome() {
   const [busy, setBusy] = useState(null);
   const [shellMode, setShellMode] = useState(null);
   const [sharedRooms, setSharedRooms] = useState([]);
+  const [possessing, setPossessing] = useState(null);
   const viewerRef = useRef(null);
   const initialised = useRef(false);
 
@@ -255,6 +261,11 @@ export default function OfficeHome() {
     roomFocus,
     reducedMotion: reduced,
     onAgent: setAgentId,
+    onPossess: (id) => {
+      if (!hasLayout) return;
+      setAgentId(null);
+      setPossessing({ id });
+    },
     onRoom: focusRoom,
     onCabin: () => router.push('/approvals'),
     onBrain: () => router.push('/work'),
@@ -312,7 +323,7 @@ export default function OfficeHome() {
         {actionError ? <p className="error">{actionError.message}</p> : null}
 
         <div className={`office-stage office-stage--${mode}`}>
-          {is3d ? <Office3D {...officeProps} apiRef={viewerRef} /> : <Office2D {...officeProps} />}
+          {!possessing ? (is3d ? <Office3D {...officeProps} apiRef={viewerRef} /> : <Office2D {...officeProps} />) : <div className="office-possessing-placeholder" aria-hidden="true" />}
 
           {is3d && hasLayout ? (
             <>
@@ -484,6 +495,22 @@ export default function OfficeHome() {
         </div>
 
         {selectedAgent ? <AgentModal agent={selectedAgent} onClose={() => setAgentId(null)} onSaved={() => { summary.reload(); setAgentId(null); }} /> : null}
+
+        {possessing && hasLayout && is3d ? (
+          <Possession
+            floors={floors}
+            agents={agents}
+            reducedMotion={reduced}
+            initialId={possessing.id}
+            initialFloor={floor}
+            modalOpen={Boolean(selectedAgent)}
+            onOpenAgent={(id) => setAgentId(id)}
+            onExit={(info) => {
+              setPossessing(null);
+              if (info?.floor && floorOptions.some((f) => f.number === info.floor)) setFloor(info.floor);
+            }}
+          />
+        ) : null}
       </div>
     </Shell>
   );

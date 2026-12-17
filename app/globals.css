@@ -399,3 +399,204 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
   .office-legend { max-width: calc(100% - 24px); font-size: 10px; }
   .roster-rooms { max-height: 150px; }
 }
+
+/* ── Possession mode ─────────────────────────────────────────────────── */
+
+.office-possessing-placeholder { width: 100%; height: 100%; }
+.office-loading--possession {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-items: center;
+  background: #091120; color: #cbd5e1;
+}
+
+.possession-overlay {
+  position: fixed; inset: 0; z-index: 40; background: #091120; color: #e2e8f0;
+  overflow: hidden; font-family: inherit; user-select: none;
+}
+.possession-stage { position: absolute; inset: 0; }
+.possession-stage > div { width: 100%; height: 100%; }
+.possession-stage canvas { display: block; width: 100% !important; height: 100% !important; touch-action: none; cursor: grab; }
+.possession-overlay.is-arranging .possession-stage canvas { cursor: default; }
+.possession-overlay.is-switching .possession-stage canvas { cursor: crosshair; }
+
+.possession-top {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 5; display: flex; align-items: flex-start;
+  justify-content: space-between; gap: 12px; padding: 14px 16px 28px; pointer-events: none;
+  background: linear-gradient(rgba(6, 11, 21, .78), rgba(6, 11, 21, 0));
+}
+.possession-top > * { pointer-events: auto; }
+.possession-chip {
+  display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 8px; border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, .28); background: rgba(8, 13, 24, .84); color: #f1f5f9;
+  cursor: pointer; backdrop-filter: blur(12px); text-align: left; max-width: min(430px, 58vw);
+}
+.possession-chip:hover { border-color: rgba(167, 139, 250, .6); }
+.possession-chip.is-guide { border-color: rgba(251, 191, 36, .48); }
+.possession-avatar {
+  width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #4f46e5, #7c6cf6); font-weight: 800; font-size: 15px; color: #fff;
+}
+.possession-chip.is-guide .possession-avatar { background: linear-gradient(135deg, #b45309, #f59e0b); }
+.possession-id-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.possession-id-text strong { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.possession-id-text small { font-size: 11px; color: #9fb0c8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.possession-top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.possession-floor-pick {
+  display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: #b6c4d8;
+  background: rgba(8, 13, 24, .84); border: 1px solid rgba(148, 163, 184, .26);
+  border-radius: 11px; padding: 5px 8px 5px 11px; backdrop-filter: blur(12px);
+}
+.possession-floor-pick select {
+  background: rgba(15, 23, 42, .9); color: #f1f5f9; border: 1px solid rgba(148, 163, 184, .3);
+  border-radius: 8px; padding: 3px 6px; font-size: 12px; font-family: inherit;
+}
+.possession-btn, .possession-icon-btn {
+  font-family: inherit; font-size: 12px; font-weight: 600; color: #e2e8f0; cursor: pointer;
+  border-radius: 11px; border: 1px solid rgba(148, 163, 184, .28); background: rgba(8, 13, 24, .84);
+  padding: 8px 12px; backdrop-filter: blur(12px); transition: border-color .15s, background .15s;
+}
+.possession-btn:hover, .possession-icon-btn:hover { border-color: rgba(167, 139, 250, .65); background: rgba(23, 32, 52, .92); }
+.possession-btn--gold { border-color: rgba(251, 191, 36, .45); color: #fde68a; }
+.possession-icon-btn.is-active { border-color: #a78bfa; background: rgba(76, 29, 149, .55); }
+.possession-icon-btn--exit { border-color: rgba(248, 113, 113, .4); color: #fecaca; }
+.possession-icon-btn--exit:hover { background: rgba(127, 29, 29, .5); border-color: rgba(248, 113, 113, .7); }
+
+.possession-desktop-hint {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4;
+  max-width: calc(100% - 32px); text-align: center; font-size: 11.5px; color: #a7b6cc;
+  background: rgba(8, 13, 24, .78); border: 1px solid rgba(148, 163, 184, .2);
+  border-radius: 999px; padding: 7px 16px; backdrop-filter: blur(10px); pointer-events: none;
+}
+
+.possession-arrange-bar {
+  position: absolute; top: 78px; left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px);
+  background: rgba(8, 13, 24, .92); border: 1px solid rgba(251, 191, 36, .45);
+  border-radius: 14px; padding: 8px 10px 8px 14px; box-shadow: 0 14px 34px rgba(2, 6, 16, .5);
+  font-size: 12px; color: #e2e8f0; backdrop-filter: blur(12px);
+}
+.possession-arrange-bar strong { color: #fbbf24; white-space: nowrap; }
+.possession-arrange-bar span { color: #c7d2e3; min-width: 0; }
+.possession-arrange-bar .possession-btn { padding: 6px 10px; white-space: nowrap; }
+
+.possession-toast {
+  position: absolute; left: 50%; bottom: 86px; transform: translateX(-50%); z-index: 7;
+  background: rgba(15, 23, 42, .94); border: 1px solid rgba(167, 139, 250, .45); color: #ede9fe;
+  border-radius: 12px; padding: 8px 14px; font-size: 12.5px; font-weight: 600;
+  box-shadow: 0 12px 30px rgba(2, 6, 16, .45); pointer-events: none; white-space: nowrap;
+}
+.possession-tooltip {
+  position: fixed; z-index: 9; pointer-events: none; display: flex; flex-direction: column; gap: 2px;
+  max-width: 250px; background: rgba(8, 13, 24, .95); border: 1px solid rgba(148, 163, 184, .3);
+  border-radius: 11px; padding: 8px 11px; box-shadow: 0 12px 28px rgba(2, 6, 16, .5);
+}
+.possession-tooltip strong { font-size: 12px; color: #f8fafc; }
+.possession-tooltip span { font-size: 11px; color: #a8b7cf; line-height: 1.35; }
+
+.possession-panel {
+  position: absolute; z-index: 8; display: flex; flex-direction: column; gap: 10px;
+  background: rgba(8, 13, 24, .95); border: 1px solid rgba(148, 163, 184, .24);
+  border-radius: 16px; padding: 12px; color: #e2e8f0;
+  box-shadow: 0 22px 48px rgba(2, 6, 16, .6); backdrop-filter: blur(14px);
+}
+.possession-controls { left: 16px; top: 86px; width: 300px; max-height: calc(100% - 190px); overflow-y: auto; }
+.possession-switcher { right: 16px; top: 86px; width: 328px; max-height: calc(100% - 120px); }
+.possession-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.possession-panel-head div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.possession-panel-head strong { font-size: 13px; color: #f8fafc; }
+.possession-panel-head span { font-size: 11px; color: #9fb0c8; line-height: 1.35; }
+.possession-panel-close {
+  width: 28px; height: 28px; flex: none; border-radius: 9px; border: 1px solid rgba(148, 163, 184, .28);
+  background: rgba(15, 23, 42, .8); color: #cbd5e1; font-size: 16px; line-height: 1; cursor: pointer;
+}
+.possession-panel-close:hover { border-color: rgba(167, 139, 250, .6); color: #fff; }
+
+.possession-control-grid { display: flex; flex-direction: column; gap: 6px; }
+.possession-ctrl {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer;
+  font-family: inherit; color: #e2e8f0; background: rgba(17, 25, 44, .72);
+  border: 1px solid rgba(148, 163, 184, .18); border-radius: 11px; padding: 8px 10px;
+  transition: border-color .15s, background .15s;
+}
+.possession-ctrl:hover { border-color: rgba(167, 139, 250, .6); background: rgba(30, 41, 66, .85); }
+.possession-ctrl-key {
+  width: 28px; height: 28px; flex: none; display: grid; place-items: center;
+  border-radius: 8px; background: rgba(51, 65, 85, .75); border: 1px solid rgba(148, 163, 184, .3);
+  font-size: 10.5px; font-weight: 800; color: #e2e8f0;
+}
+.possession-ctrl > span:last-child { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.possession-ctrl strong { font-size: 12.5px; font-weight: 650; }
+.possession-ctrl small { font-size: 10.8px; color: #94a3b8; }
+
+.possession-search {
+  width: 100%; font-family: inherit; font-size: 12.5px; color: #f1f5f9;
+  background: rgba(15, 23, 42, .9); border: 1px solid rgba(148, 163, 184, .3);
+  border-radius: 10px; padding: 8px 10px; outline: none;
+}
+.possession-search:focus { border-color: #a78bfa; }
+.possession-switch-list { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; max-height: min(54vh, 460px); padding-right: 2px; }
+.possession-switch-row {
+  display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; cursor: pointer;
+  font-family: inherit; color: #e2e8f0; background: transparent; border: 1px solid transparent;
+  border-radius: 10px; padding: 7px 8px;
+}
+.possession-switch-row:hover { background: rgba(30, 41, 66, .8); border-color: rgba(167, 139, 250, .35); }
+.possession-switch-row.is-current { background: rgba(76, 29, 149, .32); border-color: rgba(167, 139, 250, .45); }
+.possession-switch-row.is-guide .possession-switch-main strong { color: #fde68a; }
+.possession-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: #7c6cf6; }
+.possession-dot.is-guide { background: #f59e0b; }
+.possession-switch-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.possession-switch-main strong { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.possession-switch-main small { font-size: 10.8px; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.possession-current-tag {
+  font-size: 10px; font-weight: 700; color: #ddd6fe; background: rgba(124, 58, 237, .45);
+  border-radius: 999px; padding: 2px 7px; flex: none;
+}
+
+/* Touch controls */
+.possession-joystick, .possession-touch-actions { display: none; }
+.possession-joystick {
+  position: absolute; left: 22px; bottom: 26px; z-index: 7; width: 118px; height: 118px;
+  border-radius: 50%; background: rgba(8, 13, 24, .55); border: 1px solid rgba(148, 163, 184, .35);
+  touch-action: none; place-items: center;
+}
+.possession-joystick-ring {
+  position: absolute; inset: 14px; border-radius: 50%; border: 1px dashed rgba(148, 163, 184, .35);
+}
+.possession-joystick-knob {
+  width: 46px; height: 46px; border-radius: 50%; background: rgba(167, 139, 250, .88);
+  border: 2px solid rgba(237, 233, 254, .8); box-shadow: 0 6px 18px rgba(2, 6, 16, .5);
+  pointer-events: none;
+}
+.possession-touch-actions {
+  position: absolute; right: 16px; bottom: 24px; z-index: 7; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px; width: min(216px, 46vw);
+}
+.possession-touch-btn {
+  font-family: inherit; font-size: 12px; font-weight: 700; color: #f1f5f9; cursor: pointer;
+  background: rgba(15, 23, 42, .82); border: 1px solid rgba(148, 163, 184, .36);
+  border-radius: 13px; padding: 11px 8px; backdrop-filter: blur(8px); touch-action: manipulation;
+}
+.possession-touch-btn.is-active { border-color: #fbbf24; background: rgba(120, 53, 15, .65); color: #fde68a; }
+.possession-touch-btn--exit { border-color: rgba(248, 113, 113, .5); color: #fecaca; }
+
+@media (hover: none), (pointer: coarse), (max-width: 820px) {
+  .possession-joystick { display: grid; }
+  .possession-touch-actions { display: grid; }
+  .possession-desktop-hint { display: none; }
+  .possession-toast { bottom: 160px; }
+  .possession-arrange-bar { top: 118px; flex-wrap: wrap; justify-content: center; }
+  .possession-top { padding: 10px 10px 24px; }
+  .possession-chip { max-width: 56vw; }
+  .possession-floor-pick span { display: none; }
+  .possession-controls { top: auto; bottom: 168px; left: 10px; right: 10px; width: auto; max-height: 44vh; }
+  .possession-switcher { top: 70px; left: 10px; right: 10px; width: auto; max-height: 62vh; }
+}
+@media (max-width: 820px) {
+  .possession-controls { top: 72px; bottom: auto; left: 10px; right: 10px; width: auto; max-height: 46vh; }
+}
+@media (max-width: 560px) {
+  .possession-btn--gold { padding: 6px 8px; font-size: 11px; }
+  .possession-id-text small { max-width: 46vw; }
+  .possession-joystick { width: 104px; height: 104px; left: 14px; bottom: 20px; }
+}

@@ -1,0 +1,418 @@
+'use client';
+
+/*
+ * Possession scene: renders the walkable floor (real GLB shell or procedural
+ * floor), moving doors, furniture, ambient characters and the controlled rig.
+ */
+import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { Environment, useGLTF } from '@react-three/drei';
+import * as THREE from 'three';
+import { Grounds, PM, PartitionPanel } from './Office3D';
+import {
+  AmbientSeatGlb, ParkedGlb, ParkedProc, ProcControlledActor, RealControlledActor,
+} from './possessionActors';
+import { ProcCrowd, ProcRoamers, buildRoamerPaths } from './possessionCrowd';
+import ItemsLayer from './possessionItems';
+import PlayerRig from './possessionRig';
+import { REAL_CENTER } from './possessionWorld';
+
+const ASSETS = '/office-assets';
+
+/* ── Real building shell without its own door leaves ─────────────────── */
+
+function RealShell() {
+  const { scene } = useGLTF(`${ASSETS}/building/building-L1.glb`);
+  const root = useMemo(() => {
+    const clone = scene.clone(true);
+    const mats = new Map();
+    clone.traverse((node) => {
+      if (node.name && node.name.startsWith('LEAF-D')) node.visible = false;
+      if (!node.isMesh) return;
+      if (!mats.has(node.material)) {
+        const mat = node.material.clone();
+        mat.side = THREE.DoubleSide;
+        if (mat.transparent) {
+          mat.opacity = Math.min(mat.opacity ?? 0.5, 0.5);
+          mat.depthWrite = false;
+          mat.roughness = 0.12;
+        } else {
+          mat.envMapIntensity = 0.8;
+        }
+        mats.set(node.material, mat);
+      }
+      node.material = mats.get(node.material);
+      node.castShadow = true;
+      node.receiveShadow = true;
+    });
+    return clone;
+  }, [scene]);
+  return <primitive object={root} position={[-REAL_CENTER[0], 0, -REAL_CENTER[2]]} />;
+}
+
+function GateApron() {
+  return (
+    <group>
+      <mesh position={[-1.5, -0.17, 13.4]} receiveShadow>
+        <boxGeometry args={[7.2, 0.34, 6.4]} />
+        <meshStandardMaterial color="#2b3c5c" roughness={0.9} />
+      </mesh>
+      <mesh position={[-1.5, -0.16, 16.8]} receiveShadow>
+        <boxGeometry args={[3.4, 0.34, 3.0]} />
+        <meshStandardMaterial color="#33476b" roughness={0.9} />
+      </mesh>
+    </group>
+  );
+}
+
+function ProcGround({ baseY }) {
+  return (
+    <mesh position={[0, baseY - 0.34, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[170, 170]} />
+      <primitive object={PM.ground} attach="material" />
+    </mesh>
+  );
+}
+
+function ProcFloorShell({ world }) {
+  const slab = world.slab;
+  const cx = (slab.x0 + slab.x1) / 2;
+  const cz = (slab.z0 + slab.z1) / 2;
+  const w = slab.x1 - slab.x0;
+  const d = slab.z1 - slab.z0;
+  const cor = world.corridor || { z0: -1.38, z1: 1.38 };
+  const corC = (cor.z0 + cor.z1) / 2;
+  const corD = Math.max(1.6, cor.z1 - cor.z0 + 0.5);
+  const apronZ0 = slab.z1 - 0.05;
+  const apronZ1 = (world.gate?.z ?? slab.z1 + 3) + 1.6;
+  const apronD = Math.max(0.5, apronZ1 - apronZ0);
+  const apronW = Math.min(w - 0.2, 9);
+  return (
+    <group>
+      <mesh position={[cx, -0.15, cz]} material={PM.slab} castShadow receiveShadow>
+        <boxGeometry args={[w, 0.3, d]} />
+      </mesh>
+      <mesh position={[0, -0.17, (apronZ0 + apronZ1) / 2]} receiveShadow>
+        <boxGeometry args={[apronW, 0.34, apronD]} />
+        <meshStandardMaterial color="#2b3c5c" roughness={0.9} />
+      </mesh>
+      <mesh position={[cx, 0.012, corC]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[Math.max(1, w - 0.3), corD]} />
+        <primitive object={PM.corridor} attach="material" />
+      </mesh>
+      {world.walls.map((wall, i) => {
+        const ww = Math.max(0.04, wall.x1 - wall.x0);
+        const wd = Math.max(0.04, wall.z1 - wall.z0);
+        const h = wall.h || 2.6;
+        return (
+          <mesh
+            key={`w${i}`}
+            position={[(wall.x0 + wall.x1) / 2, h / 2, (wall.z0 + wall.z1) / 2]}
+            material={PM.wall}
+            castShadow
+            receiveShadow
+          >
+            <boxGeometry args={[ww, h, wd]} />
+          </mesh>
+        );
+      })}
+      {(world.partitions || []).map((p, i) => (
+        <PartitionPanel key={`p${i}`} p={p} elev={0} />
+      ))}
+    </group>
+  );
+}
+
+/* ── Sliding glass door panels animated from rt.doorOpen ─────────────── */
+
+function Door({ door, index, rt }) {
+  const left = useRef();
+  const right = useRef();
+  useFrame(() => {
+    const o = rt.current.doorOpen?.[index] || 0;
+    const slide = Math.max(0, Math.min(1, o)) * (door.w / 2 - 0.03);
+    if (door.axis === 'x') {
+      if (left.current) left.current.position.x = -slide;
+      if (right.current) right.current.position.x = slide;
+    } else {
+      if (left.current) left.current.position.z = -slide;
+      if (right.current) right.current.position.z = slide;
+    }
+  });
+  const half = door.w / 2;
+  const ph = door.h || 2.15;
+  const pw = half - 0.04;
+  const panel = (side, ref) => (
+    <group
+      ref={ref}
+      position={door.axis === 'x' ? [side * half / 2, 0, 0] : [0, 0, side * half / 2]}
+    >
+      <mesh position={[0, ph / 2, 0]} castShadow>
+        <boxGeometry args={door.axis === 'x' ? [pw, ph, 0.055] : [0.055, ph, pw]} />
+        <meshStandardMaterial color="#9cc6e3" transparent opacity={0.3} roughness={0.12} metalness={0.45} depthWrite={false} />
+      </mesh>
+      <mesh position={[door.axis === 'x' ? side * (pw / 2 - 0.03) : 0, ph / 2, door.axis === 'z' ? side * (pw / 2 - 0.03) : 0]} castShadow>
+        <boxGeometry args={door.axis === 'x' ? [0.055, ph, 0.075] : [0.075, ph, 0.055]} />
+        <meshStandardMaterial color="#334155" roughness={0.45} metalness={0.5} />
+      </mesh>
+      <mesh position={[0, ph - 0.03, 0]}>
+        <boxGeometry args={door.axis === 'x' ? [pw, 0.06, 0.075] : [0.075, 0.06, pw]} />
+        <meshStandardMaterial color="#334155" roughness={0.45} metalness={0.5} />
+      </mesh>
+    </group>
+  );
+  return (
+    <group position={[door.x, 0, door.z]}>
+      {panel(-1, left)}
+      {panel(1, right)}
+    </group>
+  );
+}
+
+function Doors({ doors, rt }) {
+  if (!doors?.length) return null;
+  return (
+    <group>
+      {doors.map((d, i) => <Door key={i} door={d} index={i} rt={rt} />)}
+    </group>
+  );
+}
+
+function PickWrap({ id, onPick, children }) {
+  if (!onPick) return children;
+  return (
+    <group
+      onClick={(e) => {
+        e.stopPropagation();
+        onPick(id);
+      }}
+    >
+      {children}
+    </group>
+  );
+}
+
+/* ── Scene contents ───────────────────────────────────────────────────── */
+
+function SceneContents({
+  shell, floor, world, items, blockers, agents, activeChar, spawn, inputRef, rt, poseRef,
+  camMode, arrange, selectedId, parkedHere, parkedIds, guidePose, reducedMotion, switchMode,
+  onPickCharacter, onSelfClick, onCommitItem, onSelectItem, onStatus, onHint, onHover, occupiedChairs,
+}) {
+  const baseY = world.baseY || 0;
+  const itemsMap = useMemo(() => new Map(items.map((it) => [it.id, it])), [items]);
+  const agentsById = useMemo(() => new Map((agents || []).map((a) => [a.agentId, a])), [agents]);
+  const ambientExclude = useMemo(() => {
+    const s = new Set(parkedIds || []);
+    if (activeChar?.id && activeChar.id !== 'guide') s.add(activeChar.id);
+    return s;
+  }, [parkedIds, activeChar]);
+  const roamers = useMemo(
+    () => (shell === 'proc' ? buildRoamerPaths(world, world.seats, ambientExclude) : []),
+    [shell, world, ambientExclude],
+  );
+  const crowdExclude = useMemo(() => {
+    const s = new Set(ambientExclude);
+    for (const r of roamers) s.add(r.id);
+    return s;
+  }, [ambientExclude, roamers]);
+
+  const seedRef = useRef(false);
+  useEffect(() => {
+    if (!seedRef.current) seedRef.current = true;
+  }, []);
+
+  const showGuide = activeChar?.id !== 'guide' && guidePose && guidePose.floor === floor;
+
+  return (
+    <>
+      {shell === 'real' ? (
+        <>
+          <Grounds />
+          <RealShell />
+          <GateApron />
+        </>
+      ) : (
+        <ProcGround baseY={baseY} />
+      )}
+
+      <group position={[0, baseY, 0]}>
+        {shell === 'proc' ? <ProcFloorShell world={world} /> : null}
+        <Doors doors={world.doors || []} rt={rt} />
+        <ItemsLayer
+          world={world}
+          items={items}
+          baseY={baseY}
+          arrange={arrange}
+          selectedId={selectedId}
+          onSelect={onSelectItem}
+          onCommit={onCommitItem}
+          onHover={onHover}
+        />
+      </group>
+
+      {/* Other characters parked on this floor (and the guide at its gate). */}
+      {parkedHere.map((entry) => (
+        <PickWrap key={entry.id} id={entry.id} onPick={switchMode ? onPickCharacter : null}>
+          {shell === 'real' ? (
+            <ParkedGlb id={entry.id} pose={entry.pose} baseY={baseY} char={entry.char} reducedMotion={reducedMotion} />
+          ) : (
+            <ParkedProc id={entry.id} pose={entry.pose} baseY={baseY} char={entry.char} />
+          )}
+        </PickWrap>
+      ))}
+      {showGuide ? (
+        <PickWrap id="guide" onPick={switchMode ? onPickCharacter : null}>
+          {shell === 'real' ? (
+            <ParkedGlb
+              id="guide"
+              pose={guidePose}
+              baseY={baseY}
+              char={{ name: 'Office Guide', isGuide: true }}
+              reducedMotion={reducedMotion}
+            />
+          ) : (
+            <ParkedProc
+              id="guide"
+              pose={guidePose}
+              baseY={baseY}
+              char={{ name: 'Office Guide', isGuide: true }}
+            />
+          )}
+        </PickWrap>
+      ) : null}
+
+      {/* Ambient office population. */}
+      {shell === 'real' ? (
+        world.seats.map((seat) => {
+          if (ambientExclude.has(seat.agentId)) return null;
+          const agent = agentsById.get(seat.agentId);
+          if (!agent) return null;
+          return (
+            <AmbientSeatGlb
+              key={seat.agentId}
+              agent={agent}
+              seat={seat}
+              baseY={baseY}
+              reducedMotion={reducedMotion}
+              onPick={switchMode ? onPickCharacter : null}
+            />
+          );
+        })
+      ) : (
+        <>
+          <ProcCrowd
+            seats={world.seats}
+            baseY={baseY}
+            excludeIds={crowdExclude}
+            switchMode={switchMode}
+            onPick={onPickCharacter}
+          />
+          <ProcRoamers
+            paths={roamers}
+            baseY={baseY}
+            reducedMotion={reducedMotion}
+            switchMode={switchMode}
+            onPick={onPickCharacter}
+          />
+        </>
+      )}
+
+      {/* The character being controlled. */}
+      {shell === 'real' ? (
+        <RealControlledActor
+          rt={rt}
+          baseY={baseY}
+          camMode={camMode}
+          char={activeChar}
+          onSelfClick={onSelfClick}
+          reducedMotion={reducedMotion}
+          arrange={arrange}
+        />
+      ) : (
+        <ProcControlledActor
+          rt={rt}
+          baseY={baseY}
+          camMode={camMode}
+          char={activeChar}
+          onSelfClick={onSelfClick}
+          reducedMotion={reducedMotion}
+          arrange={arrange}
+        />
+      )}
+
+      <PlayerRig
+        rt={rt}
+        floor={floor}
+        world={world}
+        itemsMap={itemsMap}
+        blockers={blockers}
+        bounds={world.bounds}
+        inputRef={inputRef}
+        camMode={camMode}
+        arrange={arrange}
+        baseY={baseY}
+        spawn={spawn}
+        onStatus={onStatus}
+        onHint={onHint}
+        poseRef={poseRef}
+        occupiedChairs={occupiedChairs}
+      />
+    </>
+  );
+}
+
+export default function PossessionScene(props) {
+  const rtRef = useRef(null);
+  if (!rtRef.current) {
+    rtRef.current = {
+      x: props.spawn.x, z: props.spawn.z, floor: props.floor, heading: props.spawn.heading,
+      camYaw: props.spawn.heading, camPitch: 0.2, moving: false, running: false, turnTimer: 0,
+      seatedItemId: null, speed: 0, doorOpen: [], forceDoor: null, seen: { sit: 0, interact: 0 },
+    };
+  }
+  const rt = rtRef;
+  const { spawn } = props;
+
+  return (
+    <Canvas
+      shadows
+      dpr={[1, 1.75]}
+      gl={{
+        antialias: true,
+        powerPreference: 'high-performance',
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 1.0,
+      }}
+      camera={{ fov: 46, near: 0.08, far: 750, position: [spawn.x, 3.2, spawn.z + 6] }}
+      onPointerMissed={() => {
+        if (props.arrange) props.onSelectItem?.(null);
+      }}
+    >
+      <color attach="background" args={['#091120']} />
+      <fog attach="fog" args={['#091120', 64, 250]} />
+      <ambientLight intensity={0.52} />
+      <hemisphereLight args={['#e6efff', '#27364d', 1.05]} />
+      <directionalLight
+        position={[26, 48, 30]}
+        intensity={2.1}
+        color="#fff4e2"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0004}
+        shadow-camera-left={-36}
+        shadow-camera-right={36}
+        shadow-camera-top={42}
+        shadow-camera-bottom={-34}
+        shadow-camera-near={1}
+        shadow-camera-far={180}
+      />
+      <directionalLight position={[-22, 20, -18]} intensity={0.7} color="#a8c8f5" />
+      <pointLight position={[spawn.x, 3.2, spawn.z]} intensity={18} distance={14} decay={2} color="#ffe4c4" />
+      <Suspense fallback={null}>
+        <Environment files={`${ASSETS}/hdri/studio_small_09_1k.hdr`} environmentIntensity={0.52} />
+        <SceneContents {...props} rt={rt} />
+      </Suspense>
+    </Canvas>
+  );
+}
