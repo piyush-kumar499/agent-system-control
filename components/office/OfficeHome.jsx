@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { useOfficePoll, STATE_LABELS, money } from '@/lib/office';
 import AgentModal from './AgentModal';
 import Office2D from './Office2D';
+import OFFICE_LAYOUT from '../../public/office-assets/layout.json';
 
 const Office3D = dynamic(() => import('./Office3D'), {
   ssr: false,
@@ -68,6 +69,8 @@ export default function OfficeHome() {
   const [query, setQuery] = useState('');
   const [actionError, setActionError] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [shellMode, setShellMode] = useState(null);
+  const [sharedRooms, setSharedRooms] = useState([]);
   const viewerRef = useRef(null);
   const initialised = useRef(false);
 
@@ -97,11 +100,20 @@ export default function OfficeHome() {
     () => floors.flatMap((f) => f.rooms.map((r) => ({ ...r, floor: f.number }))),
     [floors],
   );
+  const physicalRooms = useMemo(
+    () => new Map((OFFICE_LAYOUT.rooms || []).map((r) => [r.id, r])),
+    [],
+  );
   const agents = useMemo(() => allRooms.flatMap((r) => r.desks), [allRooms]);
   const selectedAgent = agents.find((a) => a.agentId === agentId);
-  const focusedRoom = roomFocus
-    ? allRooms.find((r) => r.id === roomFocus.id && r.floor === roomFocus.floor) || null
-    : null;
+  const focusedRoom = useMemo(() => {
+    if (!roomFocus) return null;
+    const server = allRooms.find((r) => r.id === roomFocus.id && r.floor === roomFocus.floor);
+    if (server) return server;
+    const phys = physicalRooms.get(roomFocus.id);
+    if (phys) return { ...phys, floor: roomFocus.floor, desks: [], physical: true };
+    return null;
+  }, [roomFocus, allRooms, physicalRooms]);
 
   // If the focused room or selected floor disappears after a layout refresh, recover cleanly.
   useEffect(() => {
@@ -112,6 +124,15 @@ export default function OfficeHome() {
     }
     if (!floorOptions.some((f) => f.number === floor)) setFloor(floorOptions[0].number);
   }, [hasLayout, roomFocus, focusedRoom, view, floor, floorOptions]);
+
+  // Physical compartments only exist in the real shell; drop their focus when
+  // the office switches to the procedural building.
+  useEffect(() => {
+    if (shellMode && shellMode !== 'real' && roomFocus?.physicalOnly) {
+      setRoomFocus(null);
+      if (view === 'room') setView('floor');
+    }
+  }, [shellMode, roomFocus, view]);
 
   // Sensible opening shot: multi-floor or large organisations start at the building view.
   useEffect(() => {
@@ -146,7 +167,7 @@ export default function OfficeHome() {
     if (!room) return;
     const f = Number(floorNo || room.floor || floor);
     setFloor(f);
-    setRoomFocus({ id: room.id, floor: f });
+    setRoomFocus({ id: room.id, floor: f, physicalOnly: Boolean(room.physical) });
     setView('room');
   };
 
@@ -223,9 +244,9 @@ export default function OfficeHome() {
     viewerRef.current?.dolly(1.25);
   };
 
-  const resetView = () => viewerRef.current?.reset();
   const rotate = (delta) => viewerRef.current?.rotate(delta);
   const topView = () => viewerRef.current?.top();
+  const resetView = () => viewerRef.current?.reset();
 
   const officeProps = {
     summary: summary.data,
@@ -240,6 +261,8 @@ export default function OfficeHome() {
     onZoomLevel: handleZoomLevel,
     pending: pendingCount,
     query,
+    onShellMode: setShellMode,
+    onSharedRooms: setSharedRooms,
   };
 
   const is3d = mode === '3d' && webgl;
@@ -311,8 +334,8 @@ export default function OfficeHome() {
                 <HudButton label="Zoom in" icon="in" onClick={zoomIn} />
                 <HudButton label="Zoom out" icon="out" onClick={zoomOut} />
                 <span className="office-tool-divider" aria-hidden="true" />
-                <HudButton label="Rotate left" icon="left" onClick={() => rotate(-Math.PI / 6)} />
-                <HudButton label="Rotate right" icon="right" onClick={() => rotate(Math.PI / 6)} />
+                <HudButton label="Rotate left" icon="left" onClick={() => rotate(-Math.PI / 4)} />
+                <HudButton label="Rotate right" icon="right" onClick={() => rotate(Math.PI / 4)} />
                 <HudButton label="Top view" icon="top" onClick={topView} />
                 <HudButton label="Reset view" icon="reset" onClick={resetView} />
               </div>
@@ -331,7 +354,11 @@ export default function OfficeHome() {
               <div className="room-card-head">
                 <div>
                   <h2>{focusedRoom.name}</h2>
-                  <p className="muted">Floor {focusedRoom.floor} · {focusedRoom.desks.length} {focusedRoom.desks.length === 1 ? 'agent' : 'agents'}</p>
+                  <p className="muted">
+                    {focusedRoom.physical
+                      ? `Floor ${focusedRoom.floor} · shared space`
+                      : `Floor ${focusedRoom.floor} · ${focusedRoom.desks.length} ${focusedRoom.desks.length === 1 ? 'agent' : 'agents'}`}
+                  </p>
                 </div>
                 <button type="button" className="btn-ghost room-card-close" onClick={() => setView('floor')}>Close</button>
               </div>
@@ -382,6 +409,27 @@ export default function OfficeHome() {
                 ))}
               </div>
             ) : <p className="muted">No rooms yet. Create an agent to open a department room.</p>}
+          </section>
+        ) : null}
+
+        {shellMode === 'real' && sharedRooms.length ? (
+          <section className="office-roster" aria-label="Shared spaces">
+            <div className="roster-head">
+              <strong>Shared spaces</strong>
+              <span className="muted">{sharedRooms.length} {sharedRooms.length === 1 ? 'compartment' : 'compartments'}</span>
+            </div>
+            <div className="roster-rooms">
+              {sharedRooms.map((room) => (
+                <div className={`roster-room${roomFocus?.id === room.id ? ' is-focused' : ''}`} key={room.id}>
+                  <button type="button" className="roster-room-name" onClick={() => focusRoom({ ...room, physical: true }, 1)}>
+                    {room.name} <span>· shared</span>
+                  </button>
+                  <div className="roster-chips">
+                    <span className="muted roster-empty">Empty</span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </section>
         ) : null}
 

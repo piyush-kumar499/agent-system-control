@@ -8,7 +8,8 @@ export default function Office2D({ summary, view, selectedFloor, roomFocus, onAg
   let rooms = view === 'floor'
     ? (floors.find((f) => f.number === selectedFloor)?.rooms || [])
     : view === 'room' && roomFocus
-      ? floors.find((f) => f.number === roomFocus.floor)?.rooms.filter((r) => r.id === roomFocus.id) || []
+      ? (floors.find((f) => f.number === roomFocus.floor)?.rooms.filter((r) => r.id === roomFocus.id)
+        || floors.flatMap((f) => f.rooms))
       : floors.flatMap((f) => f.rooms);
   if (query) {
     const q = query.toLowerCase();
