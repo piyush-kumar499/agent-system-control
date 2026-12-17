@@ -11,6 +11,9 @@
   "dependencies": {
     "next": "^16.5.2",
     "react": "^19",
-    "react-dom": "^19"
+    "react-dom": "^19",
+    "three": "0.187.0",
+    "@react-three/fiber": "9.8.2",
+    "@react-three/drei": "10.7.9"
   }
 }

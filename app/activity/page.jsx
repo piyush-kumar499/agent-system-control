@@ -1,15 +1,28 @@
 'use client';
 
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Page, State } from '@/components/Ui';
 import { useLoad } from '@/lib/useLoad';
 
 export default function ActivityPage() {
-  const { data, error, loading } = useLoad('/api/activity?limit=200');
+  const [level, setLevel] = useState('');
+  useEffect(() => {
+    const value = new URLSearchParams(window.location.search).get('level') || '';
+    setLevel(value);
+  }, []);
+  const query = level ? `?level=${encodeURIComponent(level)}` : '';
+  const { data, error, loading, reload } = useLoad(`/api/activity${query ? `${query}&` : '?'}limit=200`);
 
   return (
     <Shell>
       <Page title="Activity" subtitle="What every agent is doing, recent outputs and errors.">
+        <div className="row-actions" style={{ marginBottom: 10 }}>
+          <Link className={!level ? 'btn' : 'btn-ghost'} href="/activity">All</Link>
+          <Link className={level === 'error' ? 'btn' : 'btn-ghost'} href="/activity?level=error">Errors only</Link>
+          <button type="button" className="btn-ghost" onClick={reload}>Refresh</button>
+        </div>
         <State loading={loading} error={error} empty={!data?.length ? 'No activity recorded yet.' : null}>
           <Card>
             <table>

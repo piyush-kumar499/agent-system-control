@@ -6,7 +6,8 @@ import { useEffect } from 'react';
 import { clearToken, getToken } from '@/lib/api';
 
 const links = [
-  { href: '/', label: 'Overview' },
+  { href: '/', label: 'Office' },
+  { href: '/overview', label: 'Overview' },
   { href: '/agents', label: 'Agents' },
   { href: '/work', label: 'Work assignment' },
   { href: '/approvals', label: 'Approvals' },
