@@ -305,11 +305,14 @@ function useGuideModel() {
         const src = node.material;
         if (src && !mats.has(src)) {
           const m = src.clone();
-          if (m.color) m.color.lerp(new THREE.Color('#e2a53a'), 0.52);
+          // Strong gold multiplier over the atlas texture so the guide reads clearly gold.
+          if (m.color) m.color.set('#f0b64a');
           if (m.emissive) {
-            m.emissive = new THREE.Color('#4a2d05');
-            m.emissiveIntensity = 0.18;
+            m.emissive = new THREE.Color('#5a3608');
+            m.emissiveIntensity = 0.22;
           }
+          m.roughness = Math.min(typeof m.roughness === 'number' ? m.roughness : 0.75, 0.55);
+          m.needsUpdate = true;
           mats.set(src, m);
         }
         if (src) node.material = mats.get(src);
