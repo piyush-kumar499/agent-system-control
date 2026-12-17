@@ -919,7 +919,7 @@ function PhysicalRooms({ layout, usedIds, selectedId, handlers, onRoom, view }) 
               accent="#8ea2c0"
               position={[cx, 3.35, cz]}
               width={clamp(w * 0.62, 2.8, 4.4)}
-              visible={view === 'floor'}
+              visible={view === 'floor' && room.id !== 'L1-LOBBY'}
             />
           </group>
         );
@@ -1000,11 +1000,11 @@ function computePreset(mode, view, floor, floorCount, roomBounds, compactCount =
       const shift = Math.min(2.2, roomBounds.w * 0.22 + 0.35);
       const tx = roomBounds.cx + shift;
       const wantBack = Math.max(4.2, roomBounds.d * 0.62 + 0.5);
-      // Rooms near the front wall must keep the camera inside the shell,
-      // otherwise the parapet blocks the whole compartment.
-      const maxBack = Math.max(2.2, -0.7 - roomBounds.cz);
+      // Front-row rooms may put the camera just outside the glass front, high
+      // enough to clear the parapet; never clamp so hard the view goes top-down.
+      const maxBack = Math.max(2.4, 2.2 - roomBounds.cz);
       const back = Math.min(wantBack, maxBack);
-      const lift = (wantBack - back) * 1.15;
+      const lift = Math.max(0, wantBack - back) * 0.9;
       return {
         target: [tx, 0.55, roomBounds.cz],
         position: [tx + 0.5, 10.6 + lift, roomBounds.cz + back],
