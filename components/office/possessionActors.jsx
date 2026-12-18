@@ -128,11 +128,12 @@ function RealControlledActor({ rt, baseY, camMode, char, onSelfClick, reducedMot
   const camModeLabel = camMode !== 'first' ? (
     <SpriteLabel
       title={char?.name || (char?.isGuide ? 'Office Guide' : 'Character')}
-      subtitle="You · click for controls"
+      subtitle="You · in control"
       accent={char?.isGuide ? '#fbbf24' : '#a78bfa'}
       dot
       position={[0, 2.16, 0]}
-      width={0.86}
+      width={0.98}
+      minScreenDist={6.5}
     />
   ) : null;
   return (
@@ -161,9 +162,20 @@ function RealControlledActor({ rt, baseY, camMode, char, onSelfClick, reducedMot
 
 const PROC_GUIDE_BODY = new THREE.MeshStandardMaterial({ color: '#d99a32', roughness: 0.62, metalness: 0.15 });
 const PROC_GUIDE_TRIM = new THREE.MeshStandardMaterial({ color: '#fde68a', emissive: '#f59e0b', emissiveIntensity: 0.45, roughness: 0.4 });
-const PROC_SKIN = new THREE.MeshStandardMaterial({ color: '#e5bd97', roughness: 0.8 });
-const PROC_HAIR = new THREE.MeshStandardMaterial({ color: '#2a211b', roughness: 0.9 });
-const PROC_LEGS = new THREE.MeshStandardMaterial({ color: '#2f3a4d', roughness: 0.82 });
+const PROC_SKINS = ['#f0cfae', '#e3b98f', '#cf9c72', '#b47b52', '#8d5b3b'].map(
+  (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.72 }),
+);
+const PROC_HAIRS = ['#241c17', '#3a2a1e', '#4d3826', '#1a1a1c', '#6b4a2f', '#8a6b4a'].map(
+  (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.86 }),
+);
+const PROC_TROUSERS = ['#2f3a4d', '#39404a', '#45413a', '#2c3442'].map(
+  (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.84 }),
+);
+const PROC_SHOES = new THREE.MeshStandardMaterial({ color: '#171b22', roughness: 0.6 });
+const PROC_BELT = new THREE.MeshStandardMaterial({ color: '#2a2119', roughness: 0.7 });
+const PROC_COLLAR = new THREE.MeshStandardMaterial({ color: '#e9e5da', roughness: 0.82 });
+const PROC_MOUTH = new THREE.MeshStandardMaterial({ color: '#8a4f45', roughness: 0.8 });
+const PROC_EYES = new THREE.MeshStandardMaterial({ color: '#1f2329', roughness: 0.4 });
 
 export function ProcFigure({
   color = '#3b6790', guide = false, badge = false, seated = false, seatedHeight = 0.48,
@@ -171,6 +183,8 @@ export function ProcFigure({
 }) {
   const swingL = useRef();
   const swingR = useRef();
+  const kneeL = useRef();
+  const kneeR = useRef();
   const armL = useRef();
   const armR = useRef();
   const torso = useRef();
@@ -178,67 +192,187 @@ export function ProcFigure({
     () => (guide ? PROC_GUIDE_BODY : new THREE.MeshStandardMaterial({ color, roughness: 0.85 })),
     [guide, color],
   );
+  const look = useMemo(() => {
+    const k = Math.abs(Math.floor(Number(phase) * 7.13)) % 12;
+    return {
+      skin: PROC_SKINS[k % PROC_SKINS.length],
+      hair: PROC_HAIRS[(k * 5 + 1) % PROC_HAIRS.length],
+      trousers: PROC_TROUSERS[(k * 3) % PROC_TROUSERS.length],
+      style: k % 4,
+    };
+  }, [phase]);
   useEffect(() => () => { if (!guide) bodyMat.dispose(); }, [bodyMat, guide]);
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock }) => {
     const t = clock.elapsedTime + phase * 2.3;
-    const st = walkRef?.current || { amp: 0, seated: false };
+    const st = walkRef?.current || { amp: 0, run: false, type: false };
     const amp = reducedMotion ? 0 : st.amp;
     if (seated) {
       if (swingL.current) swingL.current.rotation.x = -1.35;
       if (swingR.current) swingR.current.rotation.x = -1.35;
-      if (armL.current) armL.current.rotation.x = -1.05 + (reducedMotion ? 0 : Math.sin(t * 5.5) * 0.09 * (st.type ? 1 : 0.25));
-      if (armR.current) armR.current.rotation.x = -1.05 + (reducedMotion ? 0 : Math.sin(t * 5.5 + 1.1) * 0.09 * (st.type ? 1 : 0.25));
+      if (kneeL.current) kneeL.current.rotation.x = 1.3;
+      if (kneeR.current) kneeR.current.rotation.x = 1.3;
+      if (armL.current) armL.current.rotation.x = -1.12 + (reducedMotion ? 0 : Math.sin(t * 5.5) * 0.08 * (st.type ? 1 : 0.25));
+      if (armR.current) armR.current.rotation.x = -1.12 + (reducedMotion ? 0 : Math.sin(t * 5.5 + 1.1) * 0.08 * (st.type ? 1 : 0.25));
       if (torso.current) torso.current.position.y = 0.58;
       return;
     }
-    if (swingL.current) swingL.current.rotation.x = Math.sin(t * (st.run ? 12 : 8)) * 0.7 * amp;
-    if (swingR.current) swingR.current.rotation.x = -Math.sin(t * (st.run ? 12 : 8)) * 0.7 * amp;
-    if (armL.current) armL.current.rotation.x = -Math.sin(t * (st.run ? 12 : 8)) * 0.55 * amp;
-    if (armR.current) armR.current.rotation.x = Math.sin(t * (st.run ? 12 : 8)) * 0.55 * amp;
+    const speed = st.run ? 12 : 8;
+    const s = Math.sin(t * speed);
+    if (swingL.current) swingL.current.rotation.x = s * 0.58 * amp;
+    if (swingR.current) swingR.current.rotation.x = -s * 0.58 * amp;
+    if (kneeL.current) kneeL.current.rotation.x = Math.max(0, -s) * 0.72 * amp;
+    if (kneeR.current) kneeR.current.rotation.x = Math.max(0, s) * 0.72 * amp;
+    if (armL.current) armL.current.rotation.x = -s * 0.46 * amp;
+    if (armR.current) armR.current.rotation.x = s * 0.46 * amp;
     if (torso.current) {
-      torso.current.position.y = 1.08 + (amp ? Math.abs(Math.sin(t * (st.run ? 12 : 8))) * 0.035 * amp : (reducedMotion ? 0 : Math.sin(t * 1.8) * 0.012));
+      torso.current.position.y = 1.08 + (amp ? Math.abs(s) * 0.032 * amp : (reducedMotion ? 0 : Math.sin(t * 1.8) * 0.012));
     }
   });
 
-  const hipY = seated ? seatedHeight : 0.9;
+  const hipY = seated ? seatedHeight : 0.84;
   return (
     <group>
-      <group ref={torso} position={[0, 1.08, 0]}>
-        <mesh castShadow material={bodyMat}>
-          <capsuleGeometry args={[0.19, 0.5, 4, 10]} />
+      <group ref={torso} position={[0, seated ? 0.58 : 1.08, 0]}>
+        {/* Hips and belt */}
+        <mesh position={[0, -0.25, 0]} scale={[1, 1, 0.74]} castShadow material={look.trousers}>
+          <cylinderGeometry args={[0.165, 0.185, 0.2, 16]} />
+        </mesh>
+        <mesh position={[0, -0.155, 0]} scale={[1, 1, 0.75]} castShadow material={PROC_BELT}>
+          <cylinderGeometry args={[0.172, 0.172, 0.055, 16]} />
+        </mesh>
+        {/* Tapered shirt torso and shoulders */}
+        <mesh scale={[1, 1, 0.7]} castShadow material={bodyMat}>
+          <cylinderGeometry args={[0.205, 0.145, 0.46, 18]} />
+        </mesh>
+        <mesh position={[0, 0.205, 0]} scale={[0.228, 0.092, 0.128]} castShadow material={bodyMat}>
+          <sphereGeometry args={[1, 16, 10]} />
+        </mesh>
+        <mesh position={[0, 0.01, 0.145]} castShadow material={PROC_COLLAR}>
+          <boxGeometry args={[0.024, 0.36, 0.014]} />
         </mesh>
         {guide || badge ? (
-          <mesh position={[0, 0.08, 0.215]} material={guide ? PROC_GUIDE_TRIM : PROC_HAIR}>
-            <boxGeometry args={[0.17, 0.2, 0.04]} />
+          <mesh position={[0.085, 0.075, 0.148]} material={guide ? PROC_GUIDE_TRIM : PROC_COLLAR}>
+            <boxGeometry args={[0.085, 0.115, 0.018]} />
           </mesh>
         ) : null}
-        <mesh position={[0, 0.48, 0]} castShadow material={PROC_SKIN}>
-          <sphereGeometry args={[0.155, 14, 12]} />
+        {/* Collar, neck and head */}
+        <mesh position={[0, 0.262, 0]} scale={[1, 1, 0.9]} material={PROC_COLLAR}>
+          <cylinderGeometry args={[0.082, 0.072, 0.052, 14]} />
         </mesh>
-        <mesh position={[0, 0.6, -0.02]} castShadow material={guide ? PROC_GUIDE_BODY : PROC_HAIR}>
-          <cylinderGeometry args={[0.17, 0.18, 0.09, 14]} />
+        <mesh position={[0, 0.318, 0]} castShadow material={look.skin}>
+          <cylinderGeometry args={[0.055, 0.06, 0.1, 12]} />
+        </mesh>
+        <group position={[0, 0.49, 0]}>
+          <mesh scale={[1, 1.08, 0.97]} castShadow material={look.skin}>
+            <sphereGeometry args={[0.155, 18, 14]} />
+          </mesh>
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[side * 0.152, -0.002, 0]} scale={[0.48, 1, 0.8]} castShadow material={look.skin}>
+              <sphereGeometry args={[0.032, 10, 8]} />
+            </mesh>
+          ))}
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[side * 0.055, 0.016, 0.141]} material={PROC_EYES}>
+              <sphereGeometry args={[0.015, 10, 8]} />
+            </mesh>
+          ))}
+          <mesh position={[0, -0.012, 0.152]} rotation={[Math.PI / 2, 0, 0]} castShadow material={look.skin}>
+            <coneGeometry args={[0.019, 0.048, 8]} />
+          </mesh>
+          <mesh position={[0, -0.068, 0.142]} material={PROC_MOUTH}>
+            <boxGeometry args={[0.045, 0.008, 0.008]} />
+          </mesh>
+          <mesh position={[0, 0.048, -0.004]} castShadow material={look.hair}>
+            <sphereGeometry args={[0.161, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.46]} />
+          </mesh>
+          {/* Hair covering the back and sides of the head down to the nape. */}
+          <mesh position={[0, -0.005, -0.045]} scale={[1, 1.01, 0.85]} castShadow material={look.hair}>
+            <sphereGeometry args={[0.162, 18, 12]} />
+          </mesh>
+          {look.style === 1 ? (
+            <mesh position={[0, -0.005, -0.13]} castShadow material={look.hair}>
+              <sphereGeometry args={[0.072, 10, 8]} />
+            </mesh>
+          ) : null}
+          {look.style === 2 ? (
+            <>
+              <mesh position={[-0.115, -0.025, -0.025]} scale={[0.7, 1.15, 0.8]} castShadow material={look.hair}>
+                <sphereGeometry args={[0.075, 10, 8]} />
+              </mesh>
+              <mesh position={[0.115, -0.025, -0.025]} scale={[0.7, 1.15, 0.8]} castShadow material={look.hair}>
+                <sphereGeometry args={[0.075, 10, 8]} />
+              </mesh>
+            </>
+          ) : null}
+          {look.style === 3 ? (
+            <mesh position={[0, -0.115, -0.095]} scale={[1, 1.25, 0.62]} castShadow material={look.hair}>
+              <sphereGeometry args={[0.115, 12, 10]} />
+            </mesh>
+          ) : null}
+        </group>
+      </group>
+      {/* Arms: sleeve, elbow, forearm and hand */}
+      <group ref={armL} position={[-0.235, 1.31, 0]} rotation={[0, 0, 0.055]}>
+        <mesh position={[0, -0.11, 0]} castShadow material={bodyMat}>
+          <capsuleGeometry args={[0.055, 0.2, 4, 10]} />
+        </mesh>
+        <mesh position={[0, -0.255, 0]} castShadow material={bodyMat}>
+          <sphereGeometry args={[0.052, 10, 8]} />
+        </mesh>
+        <mesh position={[0, -0.38, 0.004]} castShadow material={look.skin}>
+          <capsuleGeometry args={[0.043, 0.18, 4, 10]} />
+        </mesh>
+        <mesh position={[0, -0.5, 0.008]} scale={[0.9, 1.1, 0.7]} castShadow material={look.skin}>
+          <sphereGeometry args={[0.052, 10, 8]} />
         </mesh>
       </group>
-      <group ref={armL} position={[-0.26, 1.3, 0]}>
-        <mesh position={[0, -0.24, 0]} castShadow material={bodyMat}>
-          <capsuleGeometry args={[0.06, 0.32, 4, 8]} />
+      <group ref={armR} position={[0.235, 1.31, 0]} rotation={[0, 0, -0.055]}>
+        <mesh position={[0, -0.11, 0]} castShadow material={bodyMat}>
+          <capsuleGeometry args={[0.055, 0.2, 4, 10]} />
+        </mesh>
+        <mesh position={[0, -0.255, 0]} castShadow material={bodyMat}>
+          <sphereGeometry args={[0.052, 10, 8]} />
+        </mesh>
+        <mesh position={[0, -0.38, 0.004]} castShadow material={look.skin}>
+          <capsuleGeometry args={[0.043, 0.18, 4, 10]} />
+        </mesh>
+        <mesh position={[0, -0.5, 0.008]} scale={[0.9, 1.1, 0.7]} castShadow material={look.skin}>
+          <sphereGeometry args={[0.052, 10, 8]} />
         </mesh>
       </group>
-      <group ref={armR} position={[0.26, 1.3, 0]}>
-        <mesh position={[0, -0.24, 0]} castShadow material={bodyMat}>
-          <capsuleGeometry args={[0.06, 0.32, 4, 8]} />
+      {/* Legs: thigh, knee, calf and shoe */}
+      <group ref={swingL} position={[-0.095, hipY, 0]}>
+        <mesh position={[0, -0.2, 0]} castShadow material={look.trousers}>
+          <capsuleGeometry args={[0.078, 0.3, 4, 10]} />
         </mesh>
+        <group ref={kneeL} position={[0, -0.4, 0]}>
+          <mesh scale={[1, 1, 1.06]} castShadow material={look.trousers}>
+            <sphereGeometry args={[0.073, 12, 10]} />
+          </mesh>
+          <mesh position={[0, -0.19, 0]} castShadow material={look.trousers}>
+            <capsuleGeometry args={[0.064, 0.26, 4, 10]} />
+          </mesh>
+          <mesh position={[0, -0.39, 0.035]} castShadow material={PROC_SHOES}>
+            <boxGeometry args={[0.115, 0.075, 0.23]} />
+          </mesh>
+        </group>
       </group>
-      <group ref={swingL} position={[-0.1, hipY, 0]}>
-        <mesh position={[0, -0.42, 0]} castShadow material={PROC_LEGS}>
-          <capsuleGeometry args={[0.075, 0.58, 4, 8]} />
+      <group ref={swingR} position={[0.095, hipY, 0]}>
+        <mesh position={[0, -0.2, 0]} castShadow material={look.trousers}>
+          <capsuleGeometry args={[0.078, 0.3, 4, 10]} />
         </mesh>
-      </group>
-      <group ref={swingR} position={[0.1, hipY, 0]}>
-        <mesh position={[0, -0.42, 0]} castShadow material={PROC_LEGS}>
-          <capsuleGeometry args={[0.075, 0.58, 4, 8]} />
-        </mesh>
+        <group ref={kneeR} position={[0, -0.4, 0]}>
+          <mesh scale={[1, 1, 1.06]} castShadow material={look.trousers}>
+            <sphereGeometry args={[0.073, 12, 10]} />
+          </mesh>
+          <mesh position={[0, -0.19, 0]} castShadow material={look.trousers}>
+            <capsuleGeometry args={[0.064, 0.26, 4, 10]} />
+          </mesh>
+          <mesh position={[0, -0.39, 0.035]} castShadow material={PROC_SHOES}>
+            <boxGeometry args={[0.115, 0.075, 0.23]} />
+          </mesh>
+        </group>
       </group>
     </group>
   );
@@ -249,10 +383,12 @@ function ProcControlledActor({ rt, baseY, camMode, char, onSelfClick, reducedMot
   const walk = useRef({ amp: 0, run: false, type: false });
   const [seated, setSeated] = useState(false);
   const seatedRef = useRef(false);
+  const seed = useMemo(() => hashString(char?.id || 'guide'), [char?.id]);
+  const lookPhase = useMemo(() => (seed % 12) / 11, [seed]);
   const bodyColor = useMemo(() => {
     const palette = ['#3b6790', '#4f6b7a', '#6b5b8f', '#7a5a4a', '#3d7a6c', '#7c4b5e'];
-    return palette[hashString(char?.id || 'x') % palette.length];
-  }, [char]);
+    return palette[seed % palette.length];
+  }, [seed]);
   useEffect(() => { seatedRef.current = false; setSeated(false); }, [char?.id]);
   useFrame(() => {
     const r = rt.current;
@@ -274,19 +410,36 @@ function ProcControlledActor({ rt, baseY, camMode, char, onSelfClick, reducedMot
     <group ref={group}>
       {seated ? (
         <group position={[0, 0.12, 0]}>
-          <ProcFigure color={bodyColor} guide={Boolean(char?.isGuide)} badge={Boolean(char?.isGuide)} seated seatedHeight={0.5} walkRef={walk} reducedMotion={reducedMotion} />
+          <ProcFigure
+            color={bodyColor}
+            guide={Boolean(char?.isGuide)}
+            badge={Boolean(char?.isGuide)}
+            phase={lookPhase}
+            seated
+            seatedHeight={0.5}
+            walkRef={walk}
+            reducedMotion={reducedMotion}
+          />
         </group>
       ) : (
-        <ProcFigure color={bodyColor} guide={Boolean(char?.isGuide)} badge={Boolean(char?.isGuide)} walkRef={walk} reducedMotion={reducedMotion} />
+        <ProcFigure
+          color={bodyColor}
+          guide={Boolean(char?.isGuide)}
+          badge={Boolean(char?.isGuide)}
+          phase={lookPhase}
+          walkRef={walk}
+          reducedMotion={reducedMotion}
+        />
       )}
       {camMode !== 'first' ? (
         <SpriteLabel
           title={char?.name || (char?.isGuide ? 'Office Guide' : 'Character')}
-          subtitle="You · click for controls"
+          subtitle="You · in control"
           accent={char?.isGuide ? '#fbbf24' : '#a78bfa'}
           dot
           position={[0, 2.16, 0]}
-          width={0.86}
+          width={0.98}
+          minScreenDist={6.5}
         />
       ) : null}
       {camMode !== 'first' && !arrange ? (
@@ -377,27 +530,34 @@ export function ParkedGlb({ id, pose, baseY, char, reducedMotion }) {
         accent={char?.isGuide ? '#fbbf24' : '#94a3b8'}
         dot
         position={[0, 2.1, 0]}
-        width={0.9}
+        width={1.0}
+        minScreenDist={6.5}
       />
     </group>
   );
 }
 
 export function ParkedProc({ id, pose, baseY, char }) {
-  const color = useMemo(() => {
-    const palette = ['#3b6790', '#4f6b7a', '#6b5b8f', '#7a5a4a', '#3d7a6c', '#7c4b5e'];
-    return palette[hashString(id || 'x') % palette.length];
-  }, [id]);
+  const seed = hashString(id || 'x');
+  const lookPhase = (hashString(`${id || 'x'}:look`) % 12) / 11;
+  const bodyColor = ['#3b6790', '#4f6b7a', '#6b5b8f', '#7a5a4a', '#3d7a6c', '#7c4b5e'][seed % 6];
   return (
     <group position={[pose.x, baseY, pose.z]} rotation={[0, pose.heading, 0]}>
-      <ProcFigure color={color} guide={Boolean(char?.isGuide)} badge={Boolean(char?.isGuide)} phase={hashString(id) % 7} reducedMotion />
+      <ProcFigure
+        color={bodyColor}
+        guide={Boolean(char?.isGuide)}
+        badge={Boolean(char?.isGuide)}
+        phase={lookPhase}
+        reducedMotion
+      />
       <SpriteLabel
         title={char?.name || (char?.isGuide ? 'Office Guide' : 'Parked')}
         subtitle="Parked · click to take over"
         accent={char?.isGuide ? '#fbbf24' : '#94a3b8'}
         dot
         position={[0, 2.1, 0]}
-        width={0.9}
+        width={1.0}
+        minScreenDist={6.5}
       />
     </group>
   );

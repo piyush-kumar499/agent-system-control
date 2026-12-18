@@ -141,6 +141,7 @@ const REAL_WALLS_RAW = [
   [11, 16.5, -18.58, -18.42], [17.5, 22, -18.58, -18.42],
   [23, 30.5, -18.58, -18.42], [31.5, 32.07, -18.58, -18.42],
   [-0.15, 32.15, -24.15, -23.85],
+  [31.85, 32.15, -8.65, -0.15], [31.85, 32.15, -23.85, -9.85],
   [-0.15, 0.15, -8.65, -0.15], [-0.15, 0.15, -16.9, -9.85], [-0.15, 0.15, -23.85, -18.1],
   [5.93, 6.07, -16.57, -10.43], [6.93, 7.07, -24.07, -18.43],
   [7.93, 8.07, -3.1, 0.07], [7.93, 8.07, -8.07, -4.9],
@@ -319,30 +320,42 @@ export function buildRealWorld(mapping, floorCount = 1) {
   addRealItem(items, 'corridor:plant-d', 'plant_small', 11.0, -9.2, { roomId: 'L1-CORR', roomName: 'Corridor' });
   addRealItem(items, 'corridor:plant-e', 'plant_large', 15.2, -9.2, { roomId: 'L1-CORR', roomName: 'Corridor' });
 
-  const stairs = floorCount > 1 ? [{
-    id: 'real-stairs-up',
-    dir: 'up',
-    to: 2,
-    x: 1.6,
-    z: -3.1,
-    w: 1.7,
-    d: 1.1,
-    arrive: { x: 1.6, z: -1.9, heading: 0 },
-    visual: { x: 1.6, z: -4.2, w: 1.7, depth: 1.1, steps: 6 },
-  }] : [];
-  const stairBlocks = floorCount > 1 ? [{ x0: 0.75, x1: 2.45, z0: -4.9, z1: -3.65 }] : [];
+  const doors = doorsFromWalls(walls);
+  const interior = { x0: -15.5, x1: 16.5, z0: -12.4, z1: 11.6 };
+  // The front entrance leads outside the building, so the follow-camera must
+  // never slip out through it (the door lintel above would fill the view).
+  for (const d of doors) {
+    d.exterior = d.axis === 'x'
+      ? (Math.abs(d.z - interior.z1) < 0.4 || Math.abs(d.z - interior.z0) < 0.4)
+      : (Math.abs(d.x - interior.x0) < 0.4 || Math.abs(d.x - interior.x1) < 0.4);
+  }
+  // The GLB stair core runs along the left side of the core room (x -1.3..1.3,
+  // z -4.7..-0.3) and is solid all the way down. The climb trigger is the clear
+  // apron in front of the flight, and the landing sits in the lift lobby lane.
+  // The solid body stops short of the trigger's front edge so the 0.3 m walk
+  // radius can step onto the apron without grazing the collision box.
+  const realUp = floorCount > 1
+    ? stairZone('real-stairs-up', 'up', 2, 0, -0.125, 2.6, 0.75, 0, Math.PI / 2, 4.2, 0.62, 7)
+    : null;
+  if (realUp) {
+    realUp.zone.arrive = { x: 1.85, z: 0, heading: Math.PI / 2 };
+    realUp.zone.visual = null;
+  }
+  const stairs = realUp ? [realUp.zone] : [];
+  const stairBlocks = realUp ? [realUp.block] : [];
 
   return {
     shell: 'real',
     floor: 1,
     baseY: 0,
     bounds: { x0: -25, x1: 26, z0: -18, z1: 22 },
-    interior: { x0: -15.5, x1: 16.5, z0: -12.4, z1: 11.6 },
+    interior,
+    perimeter: { x0: interior.x0, x1: interior.x1, z0: interior.z0, z1: interior.z1, h: 3 },
     walls,
     partitions,
     items,
     seats,
-    doors: doorsFromWalls(walls),
+    doors,
     stairs,
     stairBlocks,
     roomsInfo: OFFICE_LAYOUT.rooms.map((r) => ({
@@ -427,40 +440,71 @@ function wallBox(x0, x1, z0, z1, h = 2.8) {
 }
 
 /** Stair zone plus the solid stairwell body behind its trigger strip. */
-function stairZone(id, dir, to, x, z, w, d, arriveZ, heading, depth = 1.0) {
+function stairZone(id, dir, to, x, z, w, d, arriveZ, heading, depth = 1.0, labelZ = null, steps = null) {
   const front = z - d / 2;
   return {
     zone: {
       id, dir, to, x, z, w, d,
       arrive: { x, z: arriveZ, heading },
-      visual: { x, z: front - depth / 2, w, depth, steps: 6 },
+      visual: { x, z: front - depth / 2, w, depth, steps: steps || (depth > 0.6 ? 6 : 5) },
+      labelZ: labelZ ?? front + 0.38,
     },
     block: { x0: x - w / 2, x1: x + w / 2, z0: front - depth, z1: front },
   };
 }
 
+/*
+ * Stairs sit flush against the corridor wall, with a narrow trigger apron in
+ * front of the steps and a clear walking lane left through the corridor.
+ * Flights alternate ends of the corridor (A on 1→2, B on 2→3, …) and each
+ * floor's down-flight is the exact reciprocal of the flight below it.
+ */
 function procStairs(floorNo, floorCount, compact) {
   const zones = [];
   const blocks = [];
-  // Flights hug the corridor wall, so the corridor stays walkable and the
-  // landing spot in front of each trigger is clear of walls and stair bodies.
-  const push = (dir, to, x, z, w, d, arriveZ, heading, depth) => {
-    const s = stairZone(`p:${floorNo}:stairs-${dir}`, dir, to, x, z, w, d, arriveZ, heading, depth);
+  const push = (...args) => {
+    const s = stairZone(...args);
     zones.push(s.zone);
     blocks.push(s.block);
   };
-  const heading = Math.PI / 2; // emerge facing along the corridor
+  const headingAlong = Math.PI / 2; // emerge facing along the corridor
   if (compact) {
-    // Compact corridor runs z 3.76..5.76; the flight body sits against the
-    // room-facing wall (block z 3.76..4.16), trigger strip 4.16..4.86, landing 5.27.
-    if (floorNo < floorCount) push('up', floorNo + 1, 3.0, 4.51, 3.0, 0.7, 5.27, heading, 0.4);
-    if (floorNo > 1) push('down', floorNo - 1, -3.0, 4.51, 3.0, 0.7, 5.27, heading, 0.4);
+    const corridorZ0 = RD / 2 + 0.16; // 3.76, inner face of the room front wall
+    const w = 1.6;
+    // The corridor is only 2 m deep on a compact floor, so the flights sit at
+    // fixed x ±3.0 (reachable from the lift in the middle). The solid body hugs
+    // the room-front wall (z 3.76..4.18); the trigger apron is z 4.18..4.90
+    // (which includes the lift lane at z 4.51, as the upper-floor check walks
+    // straight across from the lift), and the landing sits at z 5.18.
+    const front = corridorZ0 + 0.42;
+    const d = 0.72;
+    const zC = front + d / 2;
+    const arriveZ = corridorZ0 + 1.42;
+    const flightX = (f) => (f % 2 === 1 ? -3.0 : 3.0);
+    if (floorNo < floorCount) {
+      push(`p:${floorNo}:stairs-up`, 'up', floorNo + 1, flightX(floorNo), zC, w, d, arriveZ, headingAlong, 0.42, 4.54, 5);
+    }
+    if (floorNo > 1) {
+      push(`p:${floorNo}:stairs-down`, 'down', floorNo - 1, flightX(floorNo - 1), zC, w, d, arriveZ, headingAlong, 0.42, 4.54, 5);
+    }
     return { zones, blocks };
   }
-  // Wide floors: corridor runs z -1.38..1.38; the flight body sits against the
-  // -z corridor wall (block -1.38..-0.68), trigger strip -0.68..0.02, landing 0.45.
-  if (floorNo < floorCount) push('up', floorNo + 1, 4.6, -0.33, 3.2, 0.7, 0.45, heading, 0.7);
-  if (floorNo > 1) push('down', floorNo - 1, -4.6, -0.33, 3.2, 0.7, 0.45, heading, 0.7);
+  const w = 1.6;
+  // Flights alternate ends of the central corridor, clear of the lift.
+  const flightX = (f) => (f % 2 === 1 ? -4.0 : 4.0);
+  // Flight body hugs the -z corridor wall (z -1.38..-0.48); the trigger apron
+  // (z -0.48..0.02) includes the walking centre line, while the lane beyond
+  // z 0.02 stays clear.
+  const front = -1.38 + 0.9;
+  const zC = front + 0.25;
+  const d = 0.5;
+  const arriveZ = 0.45;
+  if (floorNo < floorCount) {
+    push(`p:${floorNo}:stairs-up`, 'up', floorNo + 1, flightX(floorNo), zC, w, d, arriveZ, headingAlong, 0.9, 0.28, 7);
+  }
+  if (floorNo > 1) {
+    push(`p:${floorNo}:stairs-down`, 'down', floorNo - 1, flightX(floorNo - 1), zC, w, d, arriveZ, headingAlong, 0.9, 0.28, 7);
+  }
   return { zones, blocks };
 }
 
@@ -478,6 +522,9 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
   const compactCount = rooms.length > 0 && rooms.length <= 3 ? rooms.length : 0;
   const compact = compactCount > 0;
   const baseY = (Math.max(1, floorNo) - 1) * FLOOR_H;
+  const halfW = PROC_W / 2;
+  const halfD = PROC_D / 2;
+  const compactSpan = compact ? compactCount * RW + (compactCount - 1) * 0.16 : 0;
   const { zones: stairs, blocks: stairBlocks } = procStairs(floorNo, floorCount, compact);
   const items = [];
   const walls = [];
@@ -487,20 +534,21 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
 
   const roomsInfo = rooms.map((r, i) => ({ ...procSlot(i, compactCount), id: r.id, name: r.name }));
   if (compact) {
-    const span = compactCount * RW + (compactCount - 1) * 0.16;
+    const span = compactSpan;
     const half = span / 2;
     const outer = half + 0.08;
     const corridorZ0 = RD / 2 + 0.16;
     const corridorZ1 = RD / 2 + 2.0;
     const frontZ0 = corridorZ1;
     const frontZ1 = corridorZ1 + 0.16;
-    // back + side walls
-    walls.push(wallBox(-outer - 0.08, outer + 0.08, -RD / 2 - 0.16, -RD / 2));
-    walls.push(wallBox(-outer - 0.16, -outer, -RD / 2 - 0.16, frontZ1));
-    walls.push(wallBox(outer, outer + 0.16, -RD / 2 - 0.16, frontZ1));
+    const glassify = (boxes) => boxes.map((b) => ({ ...b, glass: true }));
+    // back + side walls (glazed), solid partition walls stay inside.
+    walls.push(...glassify([wallBox(-outer - 0.08, outer + 0.08, -RD / 2 - 0.16, -RD / 2)]));
+    walls.push(...glassify([wallBox(-outer - 0.16, -outer, -RD / 2 - 0.16, frontZ1)]));
+    walls.push(...glassify([wallBox(outer, outer + 0.16, -RD / 2 - 0.16, frontZ1)]));
     // front wall with the entrance gap
-    walls.push(...doorSegmentsHorizontal(frontZ0, frontZ1, -outer, outer, 0, 2.8));
-    doors.push({ x: 0, z: frontZ0 + 0.08, w: 2.8, h: 2.25, axis: 'x', label: 'Main entrance' });
+    walls.push(...glassify(doorSegmentsHorizontal(frontZ0, frontZ1, -outer, outer, 0, 2.8)));
+    doors.push({ x: 0, z: frontZ0 + 0.08, w: 2.8, h: 2.25, axis: 'x', label: 'Main entrance', exterior: true });
     // room front walls (to the entrance corridor), one door per room
     for (let i = 0; i < rooms.length; i += 1) {
       const slot = procSlot(i, compactCount);
@@ -517,9 +565,10 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
       const slot = procSlot(i, compactCount);
       addProcRoomFurniture(items, seats, partitions, room, slot, i, baseY, compact);
     }
-    // corridor greenery, clear of the lift spot
-    items.push(makeItem(`p:${floorNo}:corridor:plant-a`, 'plant_small', -Math.max(1.6, half - 1.0), corridorZ0 + 0.55, { roomId: null, roomName: 'Entrance corridor' }));
-    items.push(makeItem(`p:${floorNo}:corridor:plant-b`, 'plant_small', Math.max(1.6, half - 1.0), corridorZ0 + 0.55, { roomId: null, roomName: 'Entrance corridor' }));
+    // corridor greenery at the far ends, clear of the lift and stair flights
+    const plantX = Math.max(1.9, half - 1.0);
+    items.push(makeItem(`p:${floorNo}:corridor:plant-a`, 'plant_small', -plantX, corridorZ0 + 0.55, { roomId: null, roomName: 'Entrance corridor' }));
+    items.push(makeItem(`p:${floorNo}:corridor:plant-b`, 'plant_small', plantX, corridorZ0 + 0.55, { roomId: null, roomName: 'Entrance corridor' }));
     const slab = { x0: -outer - 0.24, x1: outer + 0.24, z0: -RD / 2 - 0.26, z1: frontZ1 + 0.5 };
     return {
       shell: 'proc',
@@ -529,6 +578,7 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
         ? { x0: -Math.max(16, half + 8), x1: Math.max(16, half + 8), z0: -11, z1: 13 }
         : { x0: -Math.max(6, half + 2), x1: Math.max(6, half + 2), z0: -RD / 2 - 0.8, z1: frontZ1 + 3.4 },
       interior: slab,
+      perimeter: { x0: -outer - 0.08, x1: outer + 0.08, z0: -RD / 2 - 0.08, z1: frontZ0 + 0.08, h: 2.8 },
       walls,
       partitions,
       items,
@@ -549,20 +599,25 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
     };
   }
 
-  const halfW = PROC_W / 2;
-  const halfD = PROC_D / 2;
   const corridorHalf = 1.38;
+  const expansion = rooms.length === 0;
   // Outer shell.
-  walls.push(...doorSegmentsHorizontal(halfD - 0.16, halfD, -halfW, halfW, 0, 3.8));
-  walls.push(wallBox(-halfW, halfW, -halfD, -halfD + 0.16));
-  walls.push(wallBox(-halfW - 0.16, -halfW, -halfD, halfD));
-  walls.push(wallBox(halfW, halfW + 0.16, -halfD, halfD));
-  doors.push({ x: 0, z: halfD - 0.08, w: 3.8, h: 2.3, axis: 'x', label: 'Main entrance' });
-  // Vertical partitions between the three columns.
-  for (const side of [-1, 1]) {
-    const x = side * (halfW - 0.16 - RW - 0.08);
-    walls.push(wallBox(x, x + 0.16, corridorHalf, halfD));
-    walls.push(wallBox(x, x + 0.16, -halfD, -corridorHalf));
+  const outerWalls = [
+    ...doorSegmentsHorizontal(halfD - 0.16, halfD, -halfW, halfW, 0, 3.8),
+    wallBox(-halfW, halfW, -halfD, -halfD + 0.16),
+    wallBox(-halfW - 0.16, -halfW, -halfD, halfD),
+    wallBox(halfW, halfW + 0.16, -halfD, halfD),
+  ];
+  if (expansion) for (const w of outerWalls) w.glass = true;
+  walls.push(...outerWalls);
+  doors.push({ x: 0, z: halfD - 0.08, w: 3.8, h: 2.3, axis: 'x', label: 'Main entrance', exterior: true });
+  // Vertical partitions between the three columns (only when there are rooms).
+  if (!expansion) {
+    for (const side of [-1, 1]) {
+      const x = side * (halfW - 0.16 - RW - 0.08);
+      walls.push(wallBox(x, x + 0.16, corridorHalf, halfD));
+      walls.push(wallBox(x, x + 0.16, -halfD, -corridorHalf));
+    }
   }
   // Corridor-facing walls, with a door into every room.
   for (let i = 0; i < rooms.length; i += 1) {
@@ -576,9 +631,13 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
     const slot = procSlot(i, 0);
     addProcRoomFurniture(items, seats, partitions, room, slot, i, baseY, false);
   }
-  // Corridor plants, away from the lift area.
-  items.push(makeItem(`p:${floorNo}:corridor:plant-a`, 'plant_large', -halfW + 1.0, 0.95, { roomId: null, roomName: 'Central corridor' }));
-  items.push(makeItem(`p:${floorNo}:corridor:plant-b`, 'plant_large', halfW - 1.0, -0.95, { roomId: null, roomName: 'Central corridor' }));
+  if (expansion) {
+    addExpansionFloorItems(items, floorNo, halfW, halfD, corridorHalf);
+  } else {
+    // Corridor plants, away from the lift and stair flights.
+    items.push(makeItem(`p:${floorNo}:corridor:plant-a`, 'plant_large', -halfW + 1.0, 0.95, { roomId: null, roomName: 'Central corridor' }));
+    items.push(makeItem(`p:${floorNo}:corridor:plant-b`, 'plant_large', halfW - 1.0, -0.95, { roomId: null, roomName: 'Central corridor' }));
+  }
   const slab = { x0: -halfW - 0.3, x1: halfW + 0.3, z0: -halfD - 0.3, z1: halfD + 0.3 };
   return {
     shell: 'proc',
@@ -588,6 +647,7 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
       ? { x0: -21, x1: 21, z0: -14, z1: 15 }
       : { x0: -Math.max(8, halfW + 1), x1: Math.max(8, halfW + 1), z0: -halfD - 0.8, z1: halfD + 4.6 },
     interior: slab,
+    perimeter: { x0: -halfW - 0.08, x1: halfW + 0.08, z0: -halfD + 0.08, z1: halfD - 0.08, h: 2.8 },
     walls,
     partitions,
     items,
@@ -606,6 +666,66 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
     slab,
     corridor: { z0: -corridorHalf, z1: corridorHalf },
   };
+}
+
+/** Furnish an empty expansion floor so upper storeys feel like real space. */
+function addExpansionFloorItems(items, floorNo, halfW, halfD, corridorHalf) {
+  const name = 'Open workspace';
+  const add = (key, kind, x, z, extra = {}) => {
+    items.push(makeItem(`p:${floorNo}:flex:${key}`, kind, x, z, { roomId: null, roomName: name, ...extra }));
+  };
+  // A clear centre lane runs from the entrance to the lift; clusters sit in
+  // both open wings, well away from the corridor and stair flights.
+  add('rear-lounge:sofa', 'sofa', -9.4, -5.6, { rot: 0 });
+  add('rear-lounge:table', 'coffee_table', -9.4, -4.55);
+  add('rear-lounge:shelf', 'bookshelf', -12.2, -5.4, { rot: Math.PI / 2 });
+  add('rear-lounge:plant', 'plant_large', -7.1, -6.9, { scale: 0.95 });
+  add('rear-studio:table', 'work_table', 9.4, -5.6);
+  add('rear-studio:chair-a', 'chair', 8.55, -4.7, { rot: Math.PI });
+  add('rear-studio:chair-b', 'chair', 10.25, -4.7, { rot: Math.PI });
+  add('rear-studio:plant', 'plant_large', 12.3, -7.1, { scale: 0.9 });
+  add('rear-studio:shelf', 'bookshelf', 12.2, -4.0, { rot: -Math.PI / 2 });
+  add('rear-collab:table', 'high_table', 4.4, -5.8);
+  add('rear-collab:stool-a', 'stool', 3.65, -5.8);
+  add('rear-collab:stool-b', 'stool', 5.15, -5.8);
+
+  add('front-studio:table', 'work_table', -9.2, 5.7);
+  add('front-studio:chair-a', 'chair', -10.05, 4.8, { rot: 0 });
+  add('front-studio:chair-b', 'chair', -8.35, 4.8, { rot: 0 });
+  add('front-studio:plant', 'plant_large', -12.4, 7.1, { scale: 0.9 });
+  add('front-lounge:sofa', 'sofa', 9.2, 5.8, { rot: Math.PI });
+  add('front-lounge:table', 'coffee_table', 9.2, 4.75);
+  add('front-lounge:shelf', 'bookshelf', 12.1, 5.6, { rot: -Math.PI / 2 });
+  add('front-lounge:plant', 'plant_large', 7.0, 7.0, { scale: 0.95 });
+  add('front-collab:table', 'high_table', -4.4, 5.8);
+  add('front-collab:stool-a', 'stool', -5.15, 5.8);
+  add('front-collab:stool-b', 'stool', -3.65, 5.8);
+
+  add('plant-corner-a', 'plant_large', -halfW + 1.4, -halfD + 1.5, { scale: 1.05 });
+  add('plant-corner-b', 'plant_large', halfW - 1.4, -halfD + 1.5, { scale: 1.05 });
+  add('plant-corner-c', 'plant_large', -halfW + 1.4, halfD - 1.5, { scale: 1.05 });
+  add('plant-corner-d', 'plant_large', halfW - 1.4, halfD - 1.5, { scale: 1.05 });
+  const plantX = Math.min(halfW - 2.0, 6.5);
+  add('plant-lane-a', 'plant_small', -plantX, corridorHalf + 0.55);
+  add('plant-lane-b', 'plant_small', plantX, -corridorHalf - 0.55);
+
+  // Mid-floor clusters give the open upper storey life near the entrance and
+  // lift, while the centre lane (z = 0, x -halfW..halfW) stays completely
+  // clear for walking and for the down-stair flight at x = -4.
+  add('mid-studio:table', 'work_table', 7.3, 3.15);
+  add('mid-studio:chair-a', 'chair', 6.45, 2.3, { rot: 0 });
+  add('mid-studio:chair-b', 'chair', 8.15, 2.3, { rot: 0 });
+  add('mid-studio:plant', 'plant_small', 5.4, 3.4);
+  add('mid-collab:table', 'high_table', -6.9, 3.2);
+  add('mid-collab:stool-a', 'stool', -7.65, 3.2);
+  add('mid-collab:stool-b', 'stool', -6.15, 3.2);
+  add('mid-lounge:bench', 'sofa', 7.1, -3.1, { rot: Math.PI });
+  add('mid-lounge:table', 'coffee_table', 7.1, -4.0);
+  add('mid-lounge:planter', 'plant_large', 9.0, -2.6, { scale: 0.9 });
+  add('mid-rear:table', 'work_table', -6.4, -2.9);
+  add('mid-rear:chair-a', 'chair', -7.25, -2.1, { rot: Math.PI });
+  add('mid-rear:chair-b', 'chair', -5.55, -2.1, { rot: Math.PI });
+  add('mid-rear:shelf', 'bookshelf', -3.9, -2.8, { rot: Math.PI });
 }
 
 function addProcRoomFurniture(items, seats, partitions, room, slot, index, baseY, compact) {
@@ -864,34 +984,113 @@ export function nearestSittable(items, x, z, blockedIds) {
   return best;
 }
 
-export function cameraSafe(world, target, desired) {
-  const dx = desired.x - target.x;
-  const dz = desired.z - target.z;
-  const steps = 18;
-  let safe = 1;
-  for (let i = 1; i <= steps; i += 1) {
-    const t = i / steps;
-    const x = target.x + dx * t;
-    const z = target.z + dz * t;
-    let hit = false;
-    for (const w of world.walls) {
-      if (x > w.x0 - 0.12 && x < w.x1 + 0.12 && z > w.z0 - 0.12 && z < w.z1 + 0.12) { hit = true; break; }
-    }
-    if (!hit) {
-      for (const b of world.stairBlocks || []) {
-        if (x > b.x0 - 0.12 && x < b.x1 + 0.12 && z > b.z0 - 0.12 && z < b.z1 + 0.12) { hit = true; break; }
-      }
-    }
-    if (hit) {
-      safe = Math.max(0, (i - 1) / steps);
-      break;
+/*
+ * Height-aware camera collision. Walls, partitions, stair bodies and door
+ * lintels are solids; a doorway is a hole below its lintel, so the camera can
+ * follow the character through it without ever cutting a wall corner.
+ */
+const cameraSolidCache = new WeakMap();
+
+function cameraRigData(world) {
+  if (cameraSolidCache.has(world)) return cameraSolidCache.get(world);
+  const baseY = world.baseY || 0;
+  const solids = [];
+  let wallH = 2.8;
+  for (const w of world.walls || []) {
+    const h = w.h || 2.8;
+    wallH = Math.max(wallH, h);
+    solids.push({ x0: w.x0, x1: w.x1, z0: w.z0, z1: w.z1, y0: baseY, y1: baseY + h });
+  }
+  for (const p of world.partitions || []) {
+    solids.push({
+      x0: p.x - p.w / 2,
+      x1: p.x + p.w / 2,
+      z0: p.z - p.d / 2,
+      z1: p.z + p.d / 2,
+      y0: baseY,
+      y1: baseY + (p.h || 1.1),
+    });
+  }
+  for (const s of world.stairBlocks || []) {
+    solids.push({ x0: s.x0, x1: s.x1, z0: s.z0, z1: s.z1, y0: baseY, y1: baseY + 2.45 });
+  }
+  for (const d of world.doors || []) {
+    const b = doorBox(d, 0);
+    const top = baseY + (d.h || 2.2);
+    if (wallH > (d.h || 2.2) + 0.04) {
+      solids.push({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1, y0: top, y1: baseY + wallH });
     }
   }
-  return {
-    x: target.x + dx * safe,
-    y: desired.y,
-    z: target.z + dz * safe,
+  const env = world.perimeter || world.interior || null;
+  const data = {
+    solids,
+    env: env ? { x0: env.x0, x1: env.x1, z0: env.z0, z1: env.z1 } : null,
+    minY: baseY + 0.42,
+    maxY: baseY + wallH - 0.3,
   };
+  cameraSolidCache.set(world, data);
+  return data;
+}
+
+export function cameraSolids(world) {
+  return cameraRigData(world).solids;
+}
+
+/** First hit fraction of a segment against a box expanded by `r` in x/z and `pad` in y. */
+function segmentBoxT(px, py, pz, dx, dy, dz, s, r, pad) {
+  const lo = [s.x0 - r, s.y0 - pad, s.z0 - r];
+  const hi = [s.x1 + r, s.y1 + pad, s.z1 + r];
+  const p = [px, py, pz];
+  const d = [dx, dy, dz];
+  let t0 = 0;
+  let t1 = 1;
+  for (let i = 0; i < 3; i += 1) {
+    if (Math.abs(d[i]) < 1e-8) {
+      if (p[i] < lo[i] || p[i] > hi[i]) return 1;
+    } else {
+      let a = (lo[i] - p[i]) / d[i];
+      let b = (hi[i] - p[i]) / d[i];
+      if (a > b) { const tmp = a; a = b; b = tmp; }
+      if (a > t0) t0 = a;
+      if (b < t1) t1 = b;
+      if (t0 > t1) return 1;
+    }
+  }
+  return t0;
+}
+
+/**
+ * Sweep the camera arm from the character focus point to the desired camera
+ * position. Stops at the first wall, partition, stair body, lintel or closed
+ * exterior doorway. Returns the furthest safe point on the segment.
+ */
+export function cameraSafe(world, target, desired, radius = 0.2) {
+  const { solids, env, minY, maxY } = cameraRigData(world);
+  const pad = 0.08;
+  const tx = target.x;
+  const ty = Math.min(maxY, Math.max(minY, target.y ?? minY + 1));
+  const tz = target.z;
+  const dy = Math.min(maxY, Math.max(minY, desired.y ?? ty)) - ty;
+  const dx = desired.x - tx;
+  const dz = desired.z - tz;
+  let safe = 1;
+  for (const s of solids) {
+    const t = segmentBoxT(tx, ty, tz, dx, dy, dz, s, radius, pad);
+    if (t < safe) safe = t;
+  }
+  // Never trust the damped position blindly: re-sweep from the character.
+  const back = safe >= 1 ? 1 : Math.max(0, safe - 0.02);
+  let x = tx + dx * back;
+  let y = ty + dy * back;
+  let z = tz + dz * back;
+  // While the character is indoors the camera must stay inside the floor
+  // envelope, even when the desired orbit sits past an open exterior door.
+  if (env && tx > env.x0 && tx < env.x1 && tz > env.z0 && tz < env.z1) {
+    const m = radius + 0.02;
+    x = Math.min(env.x1 - m, Math.max(env.x0 + m, x));
+    z = Math.min(env.z1 - m, Math.max(env.z0 + m, z));
+  }
+  return { x, y, z };
 }
 
 export function parseJSON(raw, fallback) {

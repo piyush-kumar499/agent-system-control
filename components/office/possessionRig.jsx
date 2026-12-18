@@ -344,13 +344,13 @@ export default function PlayerRig({
       firstCam.current = true;
     } else {
       const follow = mode === 'follow';
-      const baseDist = seatedItem ? (follow ? 4.9 : 2.7) : (follow ? 5.5 : 3.35);
+      const baseDist = seatedItem ? (follow ? 4.9 : 2.7) : (follow ? 5.5 : 3.1);
       const side = follow ? 0 : (seatedItem ? 0.55 : 0.78);
       const focusY = baseY + (seatedItem
         ? (follow ? seatEye - 0.3 : seatEye + 0.02)
-        : (follow ? 1.05 : 1.45));
-      const vertBase = follow ? 0.4 : 0.25;
-      const focus = { x: st.x, z: st.z };
+        : (follow ? 1.05 : 1.38));
+      const vertBase = follow ? 0.4 : 0.12;
+      const focus3 = { x: st.x, y: focusY, z: st.z };
       // Try shorter, higher framings as well as the resting distance: small rooms
       // get a raised close view instead of a camera jammed into the back wall.
       const scales = [1, 0.78, 0.58, 0.42];
@@ -368,7 +368,7 @@ export default function PlayerRig({
             y: focusY + vert + lifts[i],
             z: st.z - F.z * horiz + R.z * sd,
           };
-          const candidate = cameraSafe(w, focus, desired);
+          const candidate = cameraSafe(w, focus3, desired);
           const gain = Math.hypot(candidate.x - st.x, candidate.z - st.z);
           const score = gain + lifts[i] * 0.85 + (i === 0 ? 0.02 : 0);
           if (score > bestScore) {
@@ -386,17 +386,24 @@ export default function PlayerRig({
         };
       }
       const bob = climbing ? Math.sin(now / 110) * 0.05 : 0;
-      safe.y = Math.max(baseY + 0.35, safe.y + bob);
-      const tight = bestGain < baseDist * 0.62;
       if (firstCam.current) {
         camera.position.set(safe.x, safe.y, safe.z);
         firstCam.current = false;
       } else {
-        const k = 1 - Math.exp(-16 * dt);
+        const k = 1 - Math.exp(-14 * dt);
         camera.position.x += (safe.x - camera.position.x) * k;
         camera.position.y += (safe.y - camera.position.y) * k;
         camera.position.z += (safe.z - camera.position.z) * k;
       }
+      // Never trust the damped position blindly: re-sweep from the character so
+      // the camera can never cut a corner or drift inside a wall while easing.
+      const checked = cameraSafe(w, focus3, {
+        x: camera.position.x,
+        y: camera.position.y + bob,
+        z: camera.position.z,
+      }, 0.18);
+      camera.position.set(checked.x, checked.y, checked.z);
+      const tight = bestGain < baseDist * 0.62;
       const lookSide = follow ? 0 : side * 0.35;
       look.current.set(
         st.x + R.x * lookSide + F.x * 0.55,

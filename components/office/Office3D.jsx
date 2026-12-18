@@ -1,9 +1,9 @@
-﻿'use client';
+'use client';
 
 /*
  * Real-asset 3D virtual office.
  *
- * Assets are self-hosted under /office-assets (MIT / CC0 â€” see credits).
+ * Assets are self-hosted under /office-assets (MIT / CC0 — see credits).
  * Nothing is fetched from a third-party host at runtime.
  */
 import { Suspense, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { STATE_COLORS, STATE_LABELS } from '@/lib/office';
 import OFFICE_LAYOUT from '../../public/office-assets/layout.json';
+import { GLB_FOR_KIND, buildProcWorld } from './possessionWorld';
 
 const ASSETS = '/office-assets';
 const AVATARS = ['ch-architect', 'ch-designer', 'ch-qa', 'ch-ceo'];
@@ -68,7 +69,7 @@ function roomAccent(desks) {
 function roomSubtitle(desks) {
   const n = desks.length;
   const working = desks.filter((d) => d.state === 'working').length;
-  return `${n} ${n === 1 ? 'agent' : 'agents'} Â· ${working} working`;
+  return `${n} ${n === 1 ? 'agent' : 'agents'} · ${working} working`;
 }
 
 /* â”€â”€ World-space label sprites (no DOM overlays over the office) â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
@@ -138,11 +139,30 @@ function useLabelTexture({ title, subtitle, accent, dot }) {
   return texture;
 }
 
-export function SpriteLabel({ title, subtitle, accent = '#7c6cf6', dot = false, position, width = 2.4, heightRatio = 0.34375, visible = true }) {
+export function SpriteLabel({
+  title, subtitle, accent = '#7c6cf6', dot = false, position, width = 2.4, heightRatio = 0.34375,
+  visible = true, hideWithin = 0, minScreenDist = 0,
+}) {
   const tex = useLabelTexture({ title, subtitle, accent, dot });
+  const ref = useRef(null);
+  const { camera } = useThree();
+  const worldPos = useMemo(() => new THREE.Vector3(), []);
+  useFrame(() => {
+    const sprite = ref.current;
+    if (!sprite || (!hideWithin && !minScreenDist)) return;
+    sprite.getWorldPosition(worldPos);
+    const dist = camera.position.distanceTo(worldPos);
+    if (hideWithin) sprite.visible = dist > hideWithin;
+    if (minScreenDist) {
+      // Keep close-up name plates a readable, bounded size instead of letting
+      // them swallow the screen when the camera is pushed in by a tight room.
+      const k = dist < minScreenDist ? Math.max(0.32, dist / minScreenDist) : 1;
+      sprite.scale.set(width * k, width * heightRatio * k, 1);
+    }
+  });
   if (!visible) return null;
   return (
-    <sprite position={position} scale={[width, width * heightRatio, 1]} renderOrder={20} raycast={NO_RAYCAST}>
+    <sprite ref={ref} position={position} scale={[width, width * heightRatio, 1]} renderOrder={20} raycast={NO_RAYCAST}>
       <spriteMaterial map={tex} transparent depthTest={false} depthWrite={false} toneMapped={false} />
     </sprite>
   );
@@ -446,52 +466,6 @@ function OrbitGuideGlb({ position, rotationY = Math.PI, onPick, allowClick, onHo
   );
 }
 
-function OrbitGuideLite({ position, rotationY = Math.PI, onPick, allowClick, onHover, onHoverOut }) {
-  return (
-    <group position={position} rotation={[0, rotationY, 0]}>
-      <mesh position={[0, 0.92, 0]} castShadow>
-        <capsuleGeometry args={[0.2, 0.48, 4, 10]} />
-        <meshStandardMaterial color="#e2a53a" roughness={0.6} metalness={0.15} />
-      </mesh>
-      <mesh position={[0, 1.42, 0]} castShadow>
-        <sphereGeometry args={[0.15, 14, 12]} />
-        <meshStandardMaterial color="#f1c9a5" roughness={0.8} />
-      </mesh>
-      <mesh position={[0, 1.54, -0.02]} castShadow>
-        <cylinderGeometry args={[0.17, 0.18, 0.09, 14]} />
-        <meshStandardMaterial color="#8a5a12" roughness={0.55} metalness={0.2} />
-      </mesh>
-      <mesh position={[0, 1.07, 0.2]} castShadow>
-        <boxGeometry args={[0.16, 0.2, 0.04]} />
-        <meshStandardMaterial color="#fde68a" emissive="#f59e0b" emissiveIntensity={0.5} roughness={0.4} />
-      </mesh>
-      {[-0.11, 0.11].map((x) => (
-        <mesh key={x} position={[x, 0.36, 0]} castShadow>
-          <capsuleGeometry args={[0.075, 0.46, 4, 8]} />
-          <meshStandardMaterial color="#3b3125" roughness={0.8} />
-        </mesh>
-      ))}
-      <mesh
-        position={[0, 1.05, 0]}
-        onClick={(e) => { e.stopPropagation(); if (allowClick()) onPick('guide'); }}
-        onPointerOver={(e) => { e.stopPropagation(); onHover({ title: 'Office Guide', sub: 'Front gate host · click to walk the office' }, e); }}
-        onPointerOut={(e) => { e.stopPropagation(); onHoverOut(); }}
-      >
-        <boxGeometry args={[1.0, 2.2, 1.0]} />
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
-      </mesh>
-      <SpriteLabel
-        title="Office Guide"
-        subtitle="Front gate · click to walk"
-        accent="#fbbf24"
-        dot
-        position={[0, 2.25, 0]}
-        width={2.45}
-      />
-    </group>
-  );
-}
-
 function procGuideGate(floors) {
   const f1 = (floors || []).find((f) => f.number === 1) || (floors || [])[0];
   const n = f1?.rooms?.length || 0;
@@ -506,7 +480,7 @@ function OrbitGuideProc({ floors, selectedFloor, view, handlers, onPick }) {
   if (!visible) return null;
   const gate = procGuideGate(floors);
   return (
-    <OrbitGuideLite
+    <OrbitGuideGlb
       position={[gate.x, gate.y, gate.z]}
       rotationY={Math.PI}
       onPick={onPick}
@@ -594,7 +568,7 @@ function AgentAvatar({
   const stateText = agent.currentTask || STATE_LABELS[agent.state] || agent.state;
   const hoverText = {
     title: agent.name,
-    sub: `${STATE_LABELS[agent.state] || agent.state} Â· ${agent.subject}${agent.currentTask ? ` Â· ${agent.currentTask}` : ''}`,
+    sub: `${STATE_LABELS[agent.state] || agent.state} · ${agent.subject}${agent.currentTask ? ` · ${agent.currentTask}` : ''}`,
   };
 
   return (
@@ -760,7 +734,7 @@ export function mapRealRooms(layout, serverRooms) {
     const free = teamRooms.filter((r) => !used.has(r.id));
     if (!free.length) return null;
     const fit = free.filter((r) => capacity(r) >= n);
-    // Never cram a room past its comfortable layout â€” fall back to the
+    // Never cram a room past its comfortable layout — fall back to the
     // procedural office instead of dropping or squashing agents.
     if (!fit.length) return null;
     const physical = fit[0];
@@ -883,6 +857,9 @@ function RealDecor({ layout, usedIds, handlers, onCabin, onBrain, pending, view 
     rotation: [0, (rot * Math.PI) / 180, 0],
   }));
   const roomUsed = (id) => usedIds.has(id);
+  // Interior feature labels sit behind the facade brand board from the high
+  // overview cameras; only show them when a room is in focus.
+  const showFeatureLabels = view === 'room';
 
   return (
     <group>
@@ -899,7 +876,7 @@ function RealDecor({ layout, usedIds, handlers, onCabin, onBrain, pending, view 
           <group
             position={[C(16.4, -2.9)[0], 1.25, C(16.4, -2.9)[2]]}
             onClick={(e) => { e.stopPropagation(); if (handlers.allowClick()) onBrain(); }}
-            onPointerOver={(e) => { e.stopPropagation(); handlers.onHover({ title: 'Shared Brain', sub: 'Work assignment hub Â· click to open' }, e); }}
+            onPointerOver={(e) => { e.stopPropagation(); handlers.onHover({ title: 'Shared Brain', sub: 'Work assignment hub · click to open' }, e); }}
             onPointerOut={(e) => { e.stopPropagation(); handlers.onHoverOut(); }}
           >
             <BrainCore />
@@ -911,12 +888,12 @@ function RealDecor({ layout, usedIds, handlers, onCabin, onBrain, pending, view 
               <sphereGeometry args={[0.75, 12, 12]} />
               <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
             </mesh>
-            <SpriteLabel title="Shared Brain" subtitle="Work assignment" accent="#818cf8" position={[0, 1.2, 0]} width={2.3} />
+            <SpriteLabel title="Shared Brain" subtitle="Work assignment" accent="#818cf8" position={[0, 1.2, 0]} width={2.3} visible={showFeatureLabels} />
           </group>
           <group
             position={C(18.1, -5.4)}
             onClick={(e) => { e.stopPropagation(); if (handlers.allowClick()) onCabin(); }}
-            onPointerOver={(e) => { e.stopPropagation(); handlers.onHover({ title: 'Command cabin', sub: pending > 0 ? `${pending} awaiting approval Â· click to review` : 'Approvals desk Â· click to open' }, e); }}
+            onPointerOver={(e) => { e.stopPropagation(); handlers.onHover({ title: 'Command cabin', sub: pending > 0 ? `${pending} awaiting approval · click to review` : 'Approvals desk · click to open' }, e); }}
             onPointerOut={(e) => { e.stopPropagation(); handlers.onHoverOut(); }}
           >
             <Prop url={`${ASSETS}/furniture/desk_exec.glb`} position={[0, 0, 0]} />
@@ -931,7 +908,7 @@ function RealDecor({ layout, usedIds, handlers, onCabin, onBrain, pending, view 
               <boxGeometry args={[2.4, 2.4, 1.6]} />
               <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
             </mesh>
-            <SpriteLabel title="Command cabin" subtitle={pending > 0 ? `${pending} awaiting approval` : 'Approvals'} accent="#f472b6" position={[0, 2.1, 0]} width={2.4} />
+            <SpriteLabel title="Command cabin" subtitle={pending > 0 ? `${pending} awaiting approval` : 'Approvals'} accent="#f472b6" position={[0, 2.1, 0]} width={2.4} visible={showFeatureLabels} />
           </group>
         </group>
       )}
@@ -1130,7 +1107,7 @@ function PhysicalRooms({ layout, usedIds, selectedId, handlers, onRoom, view }) 
             onPointerOver={(e) => {
               e.stopPropagation();
               setHoverId(room.id);
-              handlers.onHover({ title: room.name, sub: 'Shared space Â· click to visit' }, e);
+              handlers.onHover({ title: room.name, sub: 'Shared space · click to visit' }, e);
             }}
             onPointerOut={(e) => {
               e.stopPropagation();
@@ -1175,7 +1152,7 @@ function RealOffice({ layout, mapping, view, selectedRoomId, selectedPhysicalId,
     onPointerOver: (e) => {
       e.stopPropagation();
       setHoverId(serverRoom.id);
-      handlers.onHover({ title: serverRoom.name, sub: `${roomSubtitle(serverRoom.desks)} Â· click to focus` }, e);
+      handlers.onHover({ title: serverRoom.name, sub: `${roomSubtitle(serverRoom.desks)} · click to focus` }, e);
     },
     onPointerOut: (e) => {
       e.stopPropagation();
@@ -1332,7 +1309,7 @@ const CameraRig = forwardRef(function CameraRig(
     [camera],
   );
 
-  // Only glide the camera when the logical destination changes â€” a summary poll
+  // Only glide the camera when the logical destination changes — a summary poll
   // must never yank the camera away from where the operator moved it.
   const targetKey = `${mode}|${view}|${view === 'floor' ? `${floor}:${compactCount}` : ''}|${view === 'room' ? `${roomBounds?.key || ''}:${compactCount}` : ''}`;
   const targetKeyRef = useRef(null);
@@ -1537,7 +1514,13 @@ export const PM = {
   screen: new THREE.MeshStandardMaterial({ color: '#7fb4f5', emissive: '#3b82f6', emissiveIntensity: 0.85, roughness: 0.35 }),
   chair: new THREE.MeshStandardMaterial({ color: '#2d3a4e', roughness: 0.8 }),
   skin: new THREE.MeshStandardMaterial({ color: '#e5bd97', roughness: 0.8 }),
+  skins: ['#f0cfae', '#e3b98f', '#cf9c72', '#b47b52', '#8d5b3b'].map(
+    (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.76 }),
+  ),
   hair: new THREE.MeshStandardMaterial({ color: '#2a211b', roughness: 0.9 }),
+  hairs: ['#241c17', '#3a2a1e', '#4d3826', '#1a1a1c', '#6b4a2f', '#8a6b4a'].map(
+    (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.88 }),
+  ),
   bodies: ['#3b6790', '#4f6b7a', '#6b5b8f', '#7a5a4a', '#3d7a6c', '#7c4b5e'].map(
     (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85 }),
   ),
@@ -1695,7 +1678,7 @@ function ProcBuilding({ floors, totalAgents }) {
       <BrandBoard position={[0, 5.55, PROC_D / 2 + 0.18]} width={8.0} height={3.6} />
       <SpriteLabel
         title="Edulari HQ"
-        subtitle={`${floors.length} ${floors.length === 1 ? 'floor' : 'floors'} Â· ${totalAgents} AI instructors`}
+        subtitle={`${floors.length} ${floors.length === 1 ? 'floor' : 'floors'} · ${totalAgents} AI instructors`}
         accent="#7c6cf6"
         position={[0, totalH + 5.7, 0]}
         width={7.6}
@@ -1735,6 +1718,9 @@ function LiteSeat({ seat, base, onAgent, onHover, onHoverOut, allowClick, talkin
   const [sx, sz] = seat.seat;
   const s = seat.scale ?? 1;
   const bodyMat = PM.bodies[(agent.name?.charCodeAt(0) || 0) % PM.bodies.length];
+  const skinMat = PM.skins[avatarSeed(agent.agentId) % PM.skins.length];
+  const hairMat = PM.hairs[avatarSeed(`${agent.agentId}:hair`) % PM.hairs.length];
+  const hairStyle = avatarSeed(agent.agentId) % 3;
   const accentMat = ACCENT_MATS[agent.state] || ACCENT_MATS.idle;
   const body = useRef();
   const armL = useRef();
@@ -1742,7 +1728,7 @@ function LiteSeat({ seat, base, onAgent, onHover, onHoverOut, allowClick, talkin
   const phase = (avatarSeed(agent.agentId) % 628) / 100;
   const hoverInfo = {
     title: agent.name,
-    sub: `${STATE_LABELS[agent.state] || agent.state} Â· ${agent.subject}${agent.currentTask ? ` Â· ${agent.currentTask}` : ''}`,
+    sub: `${STATE_LABELS[agent.state] || agent.state} · ${agent.subject}${agent.currentTask ? ` · ${agent.currentTask}` : ''}`,
   };
   useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime;
@@ -1785,23 +1771,60 @@ function LiteSeat({ seat, base, onAgent, onHover, onHoverOut, allowClick, talkin
       </mesh>
       <group position={[sx, base, sz]}>
         <group ref={body}>
-          <mesh position={[0, 0.86, 0]} material={bodyMat} castShadow>
-            <cylinderGeometry args={[0.15, 0.2, 0.52, 10]} />
+          <mesh position={[0, 0.87, 0]} scale={[1, 1, 0.7]} material={bodyMat} castShadow>
+            <cylinderGeometry args={[0.175, 0.13, 0.5, 14]} />
           </mesh>
-          <mesh position={[0, 1.24, 0]} material={PM.skin} castShadow>
-            <sphereGeometry args={[0.135, 12, 10]} />
+          <mesh position={[0, 1.075, 0]} scale={[0.195, 0.075, 0.115]} material={bodyMat} castShadow>
+            <sphereGeometry args={[1, 14, 10]} />
           </mesh>
-          <mesh position={[0, 1.295, 0.035]} material={PM.hair} castShadow>
-            <sphereGeometry args={[0.14, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
+          <mesh position={[0, 1.15, 0]} material={skinMat} castShadow>
+            <cylinderGeometry args={[0.05, 0.055, 0.09, 10]} />
           </mesh>
-          <mesh ref={armL} position={[-0.21, 0.98, 0.08]} rotation={[0.3, 0, 0.42]} material={bodyMat} castShadow>
-            <capsuleGeometry args={[0.045, 0.3, 4, 8]} />
+          <mesh position={[0, 1.27, 0]} scale={[1, 1.08, 0.97]} material={skinMat} castShadow>
+            <sphereGeometry args={[0.135, 16, 12]} />
           </mesh>
-          <mesh ref={armR} position={[0.21, 0.98, 0.08]} rotation={[0.3, 0, -0.38]} material={bodyMat} castShadow>
-            <capsuleGeometry args={[0.045, 0.3, 4, 8]} />
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[side * 0.045, 1.288, -0.118]} material={PM.monitor}>
+              <sphereGeometry args={[0.011, 8, 8]} />
+            </mesh>
+          ))}
+          <mesh position={[0, 1.26, -0.132]} rotation={[-Math.PI / 2, 0, 0]} material={skinMat} castShadow>
+            <coneGeometry args={[0.016, 0.04, 8]} />
           </mesh>
-          <mesh position={[0, 1.05, -0.2]} material={accentMat}>
-            <sphereGeometry args={[0.055, 10, 10]} />
+          <mesh position={[0, 1.23, -0.122]} material={PM.trim}>
+            <boxGeometry args={[0.04, 0.007, 0.007]} />
+          </mesh>
+          <mesh position={[0, 1.315, 0.01]} material={hairMat} castShadow>
+            <sphereGeometry args={[0.14, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+          </mesh>
+          {hairStyle > 0 ? (
+            <mesh position={[0, 1.245, 0.075]} scale={[0.92, 1.05, 0.58]} material={hairMat} castShadow>
+              <sphereGeometry args={[0.12, 12, 10]} />
+            </mesh>
+          ) : null}
+          {hairStyle === 2 ? (
+            <mesh position={[0, 1.345, 0.085]} scale={[0.8, 0.85, 0.8]} material={hairMat} castShadow>
+              <sphereGeometry args={[0.07, 10, 8]} />
+            </mesh>
+          ) : null}
+          <group ref={armL} position={[-0.205, 1.04, 0.055]} rotation={[0.35, 0, 0.4]}>
+            <mesh position={[0, -0.17, 0]} material={bodyMat} castShadow>
+              <capsuleGeometry args={[0.045, 0.28, 4, 8]} />
+            </mesh>
+            <mesh position={[0, -0.35, 0.005]} scale={[0.85, 1.05, 0.7]} material={skinMat} castShadow>
+              <sphereGeometry args={[0.045, 10, 8]} />
+            </mesh>
+          </group>
+          <group ref={armR} position={[0.205, 1.04, 0.055]} rotation={[0.35, 0, -0.38]}>
+            <mesh position={[0, -0.17, 0]} material={bodyMat} castShadow>
+              <capsuleGeometry args={[0.045, 0.28, 4, 8]} />
+            </mesh>
+            <mesh position={[0, -0.35, 0.005]} scale={[0.85, 1.05, 0.7]} material={skinMat} castShadow>
+              <sphereGeometry args={[0.045, 10, 8]} />
+            </mesh>
+          </group>
+          <mesh position={[0, 1.005, -0.128]} material={accentMat}>
+            <sphereGeometry args={[0.045, 10, 10]} />
           </mesh>
         </group>
         <mesh
@@ -1850,7 +1873,7 @@ function ProcRoom({
   const d = slot.z1 - slot.z0;
   const roomHover = {
     title: room.name,
-    sub: `${roomSubtitle(room.desks)} Â· click to focus`,
+    sub: `${roomSubtitle(room.desks)} · click to focus`,
   };
   const talking = new Set(activePair >= 0 && pairs[activePair] ? pairs[activePair] : []);
   const bubble = activePair >= 0 && pairs[activePair] ? pairMidpoint(seats, pairs[activePair]) : null;
@@ -1974,7 +1997,7 @@ function ProcHubs({ base, z = 0, spread = 4.6, onCabin, onBrain, pending, allowC
         }}
         onPointerOver={(e) => {
           e.stopPropagation();
-          onHover({ title: 'Shared Brain', sub: 'Work assignment hub Â· click to open' }, e);
+          onHover({ title: 'Shared Brain', sub: 'Work assignment hub · click to open' }, e);
         }}
         onPointerOut={(e) => {
           e.stopPropagation();
@@ -2001,7 +2024,7 @@ function ProcHubs({ base, z = 0, spread = 4.6, onCabin, onBrain, pending, allowC
         }}
         onPointerOver={(e) => {
           e.stopPropagation();
-          onHover({ title: 'Command cabin', sub: pending > 0 ? `${pending} awaiting approval Â· click to review` : 'Approvals desk Â· click to open' }, e);
+          onHover({ title: 'Command cabin', sub: pending > 0 ? `${pending} awaiting approval · click to review` : 'Approvals desk · click to open' }, e);
         }}
         onPointerOut={(e) => {
           e.stopPropagation();
@@ -2026,8 +2049,105 @@ function ProcHubs({ base, z = 0, spread = 4.6, onCabin, onBrain, pending, allowC
   );
 }
 
+/* Open/synthetic floors: the same furnished walkable workspace used in
+   possession, so an empty upper storey never reuses floor 1's rooms. */
+function SynthFloor({ floorData, floorNo, base, floorCount }) {
+  const world = useMemo(
+    () => buildProcWorld(floorData, floorNo, floorCount),
+    [floorData, floorNo, floorCount],
+  );
+  const walls = world.walls || [];
+  const items = world.items || [];
+  const stairs = world.stairs || [];
+  return (
+    <group position={[0, base, 0]}>
+      {walls.map((w, i) => {
+        const ww = Math.max(0.04, w.x1 - w.x0);
+        const wd = Math.max(0.04, w.z1 - w.z0);
+        const h = w.h || 2.6;
+        return (
+          <mesh
+            key={`sw${i}`}
+            position={[(w.x0 + w.x1) / 2, h / 2, (w.z0 + w.z1) / 2]}
+            material={w.glass ? PM.glassA : PM.wall}
+            castShadow
+            receiveShadow
+          >
+            <boxGeometry args={[ww, h, wd]} />
+          </mesh>
+        );
+      })}
+      {(world.partitions || []).map((p, i) => (
+        <PartitionPanel key={`sp${i}`} p={p} elev={0} />
+      ))}
+      {items.map((it) => {
+        const glb = GLB_FOR_KIND[it.kind];
+        if (!glb) return null;
+        return (
+          <Prop
+            key={it.id}
+            url={`${ASSETS}/furniture/${glb}`}
+            position={[it.x, it.elev || 0, it.z]}
+            rotation={[0, it.rot || 0, 0]}
+            scale={it.scale ?? 1}
+          />
+        );
+      })}
+      {stairs.map((s) => {
+        const v = s.visual;
+        if (!v) return null;
+        const run = v.depth / Math.max(1, v.steps);
+        const rise = 0.3;
+        const front = v.z + v.depth / 2;
+        if (s.dir === 'down') {
+          return (
+            <group key={s.id}>
+              <mesh position={[v.x, 0.025, v.z]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+                <planeGeometry args={[v.w, v.depth]} />
+                <meshStandardMaterial color="#1d2638" roughness={0.85} />
+              </mesh>
+              {Array.from({ length: Math.min(4, v.steps) }).map((_, i) => (
+                <mesh key={i} position={[v.x, 0.036, front - run * (i + 0.5)]} rotation={[-Math.PI / 2, 0, 0]}>
+                  <planeGeometry args={[v.w - 0.08, run * 0.34]} />
+                  <meshStandardMaterial color={i % 2 ? '#4b5a75' : '#3b4a63'} roughness={0.7} />
+                </mesh>
+              ))}
+              {[-1, 1].map((side) => (
+                <mesh key={side} position={[v.x + side * (v.w / 2 + 0.04), 0.55, v.z]} castShadow>
+                  <boxGeometry args={[0.07, 1.1, v.depth]} />
+                  <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.35} />
+                </mesh>
+              ))}
+            </group>
+          );
+        }
+        return (
+          <group key={s.id}>
+            {Array.from({ length: v.steps }).map((_, i) => (
+              <mesh key={i} position={[v.x, ((i + 1) * rise) / 2, front - run * (i + 0.5)]} castShadow receiveShadow>
+                <boxGeometry args={[v.w, (i + 1) * rise, run + 0.02]} />
+                <meshStandardMaterial color={i % 2 ? '#7d8798' : '#8b95a7'} roughness={0.7} />
+              </mesh>
+            ))}
+            {[-1, 1].map((side) => (
+              <mesh key={side} position={[v.x + side * (v.w / 2 + 0.05), (v.steps * rise) / 2, v.z]} castShadow>
+                <boxGeometry args={[0.08, v.steps * rise, v.depth]} />
+                <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.35} />
+              </mesh>
+            ))}
+            <mesh position={[v.x, v.steps * rise + 0.035, v.z]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[v.w * 0.66, v.depth * 0.56]} />
+              <meshBasicMaterial color="#fbbf24" transparent opacity={0.72} depthWrite={false} />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
 function ProcFloor({
-  floorData, floorNo, base, view, activeRoomId, reducedMotion, onAgent, onRoom,
+  floorData, floorNo, base, floorCount, view, activeRoomId, reducedMotion, onAgent, onRoom,
   onHover, onHoverOut, allowClick, onCabin, onBrain, pending,
 }) {
   const rooms = floorData?.rooms || [];
@@ -2038,6 +2158,7 @@ function ProcFloor({
   const slab = compact
     ? { position: [0, base - 0.15, 1.3], args: [slabWidth, 0.3, RD + 2.6 + 0.56] }
     : { position: [0, base - 0.15, 0], args: [PROC_W + 0.56, 0.3, PROC_D + 0.56] };
+  const emptyFloor = rooms.length === 0;
   return (
     <group>
       <mesh position={slab.position} material={PM.slab} castShadow receiveShadow>
@@ -2055,41 +2176,61 @@ function ProcFloor({
         <boxGeometry args={[slabWidth - 3.4, 0.016, 0.07]} />
         <primitive object={PM.corridorLight} attach="material" />
       </mesh>
-      {rooms.map((room, i) => {
-        const selected = view === 'room' && room.id === activeRoomId;
-        const mode = view === 'room' ? (selected ? 'full' : 'shell') : 'lite';
-        return (
-          <ProcRoom
-            key={room.id}
-            room={room}
-            index={i}
+      {emptyFloor ? (
+        <>
+          <SynthFloor
+            floorData={floorData}
             floorNo={floorNo}
             base={base}
-            mode={mode}
-            selected={selected}
-            hovered={false}
-            compactCount={compactCount}
-            onRoom={onRoom}
-            onAgent={onAgent}
-            onHover={onHover}
-            onHoverOut={onHoverOut}
-            allowClick={allowClick}
-            reducedMotion={reducedMotion}
+            floorCount={floorCount}
           />
-        );
-      })}
-      {floorNo === 1 && (
-        <ProcHubs
-          base={base}
-          z={corridorZ}
-          spread={compact ? Math.min(4.6, slabWidth / 2 - 1.5) : 4.6}
-          onCabin={onCabin}
-          onBrain={onBrain}
-          pending={pending}
-          allowClick={allowClick}
-          onHover={onHover}
-          onHoverOut={onHoverOut}
-        />
+          <SpriteLabel
+            title="Open workspace"
+            subtitle={`Floor ${floorNo} · ready for new teams`}
+            accent="#7c6cf6"
+            position={[0, base + 3.1, 0]}
+            width={4.2}
+          />
+        </>
+      ) : (
+        <>
+          {rooms.map((room, i) => {
+            const selected = view === 'room' && room.id === activeRoomId;
+            const mode = view === 'room' ? (selected ? 'full' : 'shell') : 'lite';
+            return (
+              <ProcRoom
+                key={room.id}
+                room={room}
+                index={i}
+                floorNo={floorNo}
+                base={base}
+                mode={mode}
+                selected={selected}
+                hovered={false}
+                compactCount={compactCount}
+                onRoom={onRoom}
+                onAgent={onAgent}
+                onHover={onHover}
+                onHoverOut={onHoverOut}
+                allowClick={allowClick}
+                reducedMotion={reducedMotion}
+              />
+            );
+          })}
+          {floorNo === 1 && (
+            <ProcHubs
+              base={base}
+              z={corridorZ}
+              spread={compact ? Math.min(4.6, slabWidth / 2 - 1.5) : 4.6}
+              onCabin={onCabin}
+              onBrain={onBrain}
+              pending={pending}
+              allowClick={allowClick}
+              onHover={onHover}
+              onHoverOut={onHoverOut}
+            />
+          )}
+        </>
       )}
     </group>
   );
@@ -2128,6 +2269,7 @@ function ProcOffice({
       <ProcFloor
         floorData={floorData}
         floorNo={floorNo}
+        floorCount={floors.length}
         base={base}
         view={view}
         activeRoomId={activeRoomId}
@@ -2156,14 +2298,14 @@ function ProcOffice({
 
 const Office3D = forwardRef(function Office3D(
   {
-    summary, view, selectedFloor, roomFocus, onAgent, onPossess, onRoom, onCabin, onBrain,
+    summary, floors: floorsProp, view, selectedFloor, roomFocus, onAgent, onPossess, onRoom, onCabin, onBrain,
     onZoomLevel, reducedMotion, pending = 0, apiRef, onShellMode, onSharedRooms,
   },
   ref,
 ) {
   const pickCharacter = onPossess || onAgent;
   const layout = summary?.layout;
-  const floors = layout?.floors || [];
+  const floors = floorsProp?.length ? floorsProp : (layout?.floors || []);
   const serverFloors = floors.filter((f) => !f.synthetic);
   const roomFocusId = roomFocus?.id || null;
   const rootRef = useRef();
@@ -2214,7 +2356,7 @@ const Office3D = forwardRef(function Office3D(
           d: b.z1 - b.z0,
         };
       }
-      // Blank compartments are visitable too â€” focus their physical bounds.
+      // Blank compartments are visitable too — focus their physical bounds.
       const phys = OFFICE_LAYOUT.rooms.find((r) => r.id === roomFocusId);
       if (phys) {
         const b = phys.bounds;
@@ -2297,7 +2439,7 @@ const Office3D = forwardRef(function Office3D(
   useEffect(() => { setTip(null); }, [view, selectedFloor, roomFocusId]);
 
   if (!layout) {
-    return <div className="office-loading">Connecting to the officeâ€¦</div>;
+    return <div className="office-loading">Connecting to the office…</div>;
   }
   if (!floors.length) {
     return (
@@ -2382,7 +2524,7 @@ const Office3D = forwardRef(function Office3D(
               />
               <SpriteLabel
                 title="Edulari HQ"
-                subtitle="Virtual campus Â· Floor 1"
+                subtitle="Virtual campus · Floor 1"
                 accent="#7c6cf6"
                 position={[0.5, 6.6, 0.5]}
                 width={5.2}

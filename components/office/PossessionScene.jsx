@@ -110,8 +110,8 @@ function ProcFloorShell({ world }) {
           <mesh
             key={`w${i}`}
             position={[(wall.x0 + wall.x1) / 2, h / 2, (wall.z0 + wall.z1) / 2]}
-            material={PM.wall}
-            castShadow
+            material={wall.glass ? PM.glassA : PM.wall}
+            castShadow={!wall.glass}
             receiveShadow
           >
             <boxGeometry args={[ww, h, wd]} />
@@ -197,12 +197,40 @@ function PickWrap({ id, onPick, children }) {
 /* ── Stairwell (visual steps + direction label) ─────────────────────────── */
 
 function StairMesh({ zone }) {
-  const { x, z, w, visual } = zone;
-  const depth = visual?.depth || 1;
-  const steps = visual?.steps || 6;
-  const front = z - (zone.d || 1.4) / 2;
-  const run = depth / steps;
+  const v = zone.visual;
+  if (!v) return null; // The real shell already carries its own GLB staircase.
+  const { x, z, w, depth, steps } = v;
+  const front = z + depth / 2;
+  const run = depth / Math.max(1, steps);
   const rise = 0.3;
+  if (zone.dir === 'down') {
+    // A stairwell opening: dark well with step edges descending out of sight.
+    return (
+      <group>
+        <mesh position={[x, 0.025, z]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[w, depth]} />
+          <meshStandardMaterial color="#1d2638" roughness={0.85} />
+        </mesh>
+        {Array.from({ length: Math.min(4, steps) }).map((_, i) => (
+          <mesh key={i} position={[x, 0.036, front - run * (i + 0.5)]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[w - 0.08, run * 0.34]} />
+            <meshStandardMaterial color={i % 2 ? '#4b5a75' : '#3b4a63'} roughness={0.7} />
+          </mesh>
+        ))}
+        {[-1, 1].map((side) => (
+          <mesh key={side} position={[x + side * (w / 2 + 0.04), 0.55, z]} castShadow>
+            <boxGeometry args={[0.07, 1.1, depth]} />
+            <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.35} />
+          </mesh>
+        ))}
+        <mesh position={[x, 0.045, z]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[w * 0.72, depth * 0.42]} />
+          <meshBasicMaterial color="#a78bfa" transparent opacity={0.55} depthWrite={false} />
+        </mesh>
+      </group>
+    );
+  }
+  const topY = steps * rise;
   return (
     <group>
       {Array.from({ length: steps }).map((_, i) => (
@@ -216,17 +244,15 @@ function StairMesh({ zone }) {
           <meshStandardMaterial color={i % 2 ? '#7d8798' : '#8b95a7'} roughness={0.7} />
         </mesh>
       ))}
-      <mesh position={[x - w / 2 - 0.05, steps * rise * 0.5, front - depth / 2]} castShadow>
-        <boxGeometry args={[0.08, steps * rise, depth]} />
-        <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.35} />
-      </mesh>
-      <mesh position={[x + w / 2 + 0.05, steps * rise * 0.5, front - depth / 2]} castShadow>
-        <boxGeometry args={[0.08, steps * rise, depth]} />
-        <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.35} />
-      </mesh>
-      <mesh position={[x, steps * rise + 0.03, front - depth / 2]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[w * 0.6, depth * 0.5]} />
-        <meshBasicMaterial color={zone.dir === 'up' ? '#fbbf24' : '#a78bfa'} transparent opacity={0.75} depthWrite={false} />
+      {[-1, 1].map((side) => (
+        <mesh key={side} position={[x + side * (w / 2 + 0.05), topY / 2, z]} castShadow>
+          <boxGeometry args={[0.08, topY, depth]} />
+          <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.35} />
+        </mesh>
+      ))}
+      <mesh position={[x, topY + 0.035, z]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[w * 0.64, depth * 0.56]} />
+        <meshBasicMaterial color="#fbbf24" transparent opacity={0.72} depthWrite={false} />
       </mesh>
     </group>
   );
@@ -237,18 +263,24 @@ function StairsLayer({ world }) {
   if (!stairs.length) return null;
   return (
     <group>
-      {stairs.map((s) => (
-        <group key={s.id}>
-          <StairMesh zone={s} />
-          <SpriteLabel
-            title={s.dir === 'up' ? 'Stairs up' : 'Stairs down'}
-            subtitle={`Floor ${s.to}`}
-            accent="#fbbf24"
-            position={[s.x, 3.05, s.z - (s.d || 1.4) / 2 - 0.55]}
-            width={1.25}
-          />
-        </group>
-      ))}
+      {stairs.map((s) => {
+        const labelY = s.visual ? Math.max(2.25, s.visual.steps * 0.3 + 0.95) : 3.2;
+        const labelZ = s.labelZ ?? s.visual?.z ?? s.z;
+        return (
+          <group key={s.id}>
+            <StairMesh zone={s} />
+            <SpriteLabel
+              title={s.dir === 'up' ? 'Stairs up' : 'Stairs down'}
+              subtitle={`Floor ${s.to}`}
+              accent="#fbbf24"
+              position={[s.x, labelY, labelZ]}
+              width={1.25}
+              hideWithin={4.6}
+              minScreenDist={12}
+            />
+          </group>
+        );
+      })}
     </group>
   );
 }

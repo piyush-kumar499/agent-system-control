@@ -268,6 +268,7 @@ export default function OfficeHome() {
 
   const officeProps = {
     summary: summary.data,
+    floors,
     view,
     selectedFloor: currentFloor.number,
     roomFocus,

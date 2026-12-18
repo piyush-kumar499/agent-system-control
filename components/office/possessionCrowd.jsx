@@ -10,7 +10,10 @@ import * as THREE from 'three';
 import { ProcFigure, hashString } from './possessionActors';
 
 const PALETTE = ['#3b6790', '#4f6b7a', '#6b5b8f', '#7a5a4a', '#3d7a6c', '#7c4b5e', '#4a5f86', '#6b6f4a'];
+const SKIN_TONES = ['#f0cfae', '#e3b98f', '#cf9c72', '#b47b52', '#8d5b3b'];
+const HAIR_TONES = ['#241c17', '#3a2a1e', '#4d3826', '#1a1a1c', '#6b4a2f', '#8a6b4a'];
 const dummy = new THREE.Object3D();
+dummy.rotation.order = 'YXZ';
 
 export function ProcCrowd({ seats, baseY, excludeIds, switchMode, onPick }) {
   const visible = useMemo(() => {
@@ -26,6 +29,9 @@ export function ProcCrowd({ seats, baseY, excludeIds, switchMode, onPick }) {
 
   const torso = useRef();
   const head = useRef();
+  const hair = useRef();
+  const neck = useRef();
+  const arms = useRef();
   const count = visible.length;
 
   useEffect(() => {
@@ -34,23 +40,60 @@ export function ProcCrowd({ seats, baseY, excludeIds, switchMode, onPick }) {
     for (let i = 0; i < count; i += 1) {
       const s = visible[i];
       const sc = s.scale || 1;
-      dummy.rotation.set(0, s.rot || 0, 0);
+      const yaw = s.rot || 0;
+      const skin = SKIN_TONES[hashString(s.agentId) % SKIN_TONES.length];
+      const hairCol = HAIR_TONES[hashString(`${s.agentId}:hair`) % HAIR_TONES.length];
+      const shirt = PALETTE[hashString(s.agentId) % PALETTE.length];
+
+      dummy.rotation.set(0, yaw, 0);
       dummy.scale.setScalar(sc);
-      dummy.position.set(s.x, 0.7 * sc, s.z);
+      dummy.position.set(s.x, 0.8 * sc, s.z);
       dummy.updateMatrix();
       torso.current.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(s.x, 1.2 * sc, s.z);
+      torso.current.setColorAt(i, col.set(shirt));
+
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(sc, sc * 1.08, sc * 0.96);
+      dummy.position.set(s.x, 1.25 * sc, s.z);
       dummy.updateMatrix();
       head.current.setMatrixAt(i, dummy.matrix);
-      col.set(PALETTE[hashString(s.agentId) % PALETTE.length]);
-      torso.current.setColorAt(i, col);
-      col.set('#e5bd97');
-      head.current.setColorAt(i, col);
+      head.current.setColorAt(i, col.set(skin));
+
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(sc, sc, sc);
+      dummy.position.set(s.x, 1.13 * sc, s.z);
+      dummy.updateMatrix();
+      neck.current.setMatrixAt(i, dummy.matrix);
+      neck.current.setColorAt(i, col.set(skin));
+
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(sc, sc * 0.72, sc * 0.94);
+      dummy.position.set(s.x, 1.315 * sc, s.z);
+      dummy.updateMatrix();
+      hair.current.setMatrixAt(i, dummy.matrix);
+      hair.current.setColorAt(i, col.set(hairCol));
+
+      for (let a = 0; a < 2; a += 1) {
+        const lx = a === 0 ? -0.185 : 0.185;
+        const lz = 0.085;
+        const cos = Math.cos(yaw);
+        const sin = Math.sin(yaw);
+        dummy.rotation.set(-0.62, yaw, 0);
+        dummy.scale.setScalar(sc);
+        dummy.position.set(s.x + lx * cos + lz * sin, 0.93 * sc, s.z - lx * sin + lz * cos);
+        dummy.updateMatrix();
+        arms.current.setMatrixAt(i * 2 + a, dummy.matrix);
+        arms.current.setColorAt(i * 2 + a, col.set(shirt));
+      }
     }
     torso.current.instanceMatrix.needsUpdate = true;
     head.current.instanceMatrix.needsUpdate = true;
-    if (torso.current.instanceColor) torso.current.instanceColor.needsUpdate = true;
-    if (head.current.instanceColor) head.current.instanceColor.needsUpdate = true;
+    hair.current.instanceMatrix.needsUpdate = true;
+    neck.current.instanceMatrix.needsUpdate = true;
+    arms.current.instanceMatrix.needsUpdate = true;
+    for (const mesh of [torso, head, hair, neck, arms]) {
+      if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
+    }
   }, [visible, count]);
 
   if (!count) return null;
@@ -58,6 +101,12 @@ export function ProcCrowd({ seats, baseY, excludeIds, switchMode, onPick }) {
     if (e.instanceId === undefined) return;
     e.stopPropagation();
     const seat = visible[e.instanceId];
+    if (seat) onPick?.(seat.agentId);
+  } : undefined;
+  const armPick = switchMode ? (e) => {
+    if (e.instanceId === undefined) return;
+    e.stopPropagation();
+    const seat = visible[Math.floor(e.instanceId / 2)];
     if (seat) onPick?.(seat.agentId);
   } : undefined;
   return (
@@ -70,8 +119,8 @@ export function ProcCrowd({ seats, baseY, excludeIds, switchMode, onPick }) {
         frustumCulled={false}
         onPointerDown={pick}
       >
-        <capsuleGeometry args={[0.17, 0.42, 3, 8]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.85} />
+        <cylinderGeometry args={[0.19, 0.145, 0.5, 16]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.84} />
       </instancedMesh>
       <instancedMesh
         key={`h${count}`}
@@ -81,8 +130,41 @@ export function ProcCrowd({ seats, baseY, excludeIds, switchMode, onPick }) {
         frustumCulled={false}
         onPointerDown={pick}
       >
-        <sphereGeometry args={[0.145, 10, 8]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.8} />
+        <sphereGeometry args={[0.145, 14, 12]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.76} />
+      </instancedMesh>
+      <instancedMesh
+        key={`n${count}`}
+        ref={neck}
+        args={[undefined, undefined, count]}
+        castShadow
+        frustumCulled={false}
+        onPointerDown={pick}
+      >
+        <cylinderGeometry args={[0.052, 0.058, 0.09, 10]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.76} />
+      </instancedMesh>
+      <instancedMesh
+        key={`r${count}`}
+        ref={hair}
+        args={[undefined, undefined, count]}
+        castShadow
+        frustumCulled={false}
+        onPointerDown={pick}
+      >
+        <sphereGeometry args={[0.152, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.88} />
+      </instancedMesh>
+      <instancedMesh
+        key={`a${count}`}
+        ref={arms}
+        args={[undefined, undefined, count * 2]}
+        castShadow
+        frustumCulled={false}
+        onPointerDown={armPick}
+      >
+        <capsuleGeometry args={[0.045, 0.26, 4, 8]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.84} />
       </instancedMesh>
     </group>
   );
