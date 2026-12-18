@@ -101,7 +101,7 @@ function arrowPoints(x, z, heading, r) {
 
 export function PossessionMinimap({
   world, floor, status, pois, poseRef, liveRef, agentIds, ambientSeats, reducedMotion,
-  path, dest, onPick, expanded, big, onExpand,
+  path, dest, onPick, expanded, big, onExpand, progress,
 }) {
   const frame = useMemo(() => minimapFrame(world), [world]);
   const activeRef = useRef();
@@ -109,6 +109,8 @@ export function PossessionMinimap({
   const liveState = useRef({ x: 0, z: 0, heading: 0, init: false, floor: null });
   const roamerState = useRef(new Map());
   const pathRef = useRef();
+  const trailRef = useRef();
+  const trailValue = useRef([]);
   const livePos = useRef({ x: 0, z: 0 });
   const rooms = world.roomsInfo || [];
   const pathValue = useRef(path);
@@ -156,14 +158,33 @@ export function PossessionMinimap({
         s.init = false;
         if (activeEl) activeEl.setAttribute('points', '');
       }
-      // Path preview: current position, then the planned waypoints.
+      // Path preview: the live character, then the planned waypoints. The part
+      // already walked is drawn dim so the remaining route is obvious.
       const route = pathValue.current;
+      if (route && route.length) {
+        const trail = trailValue.current;
+        const tail = trail[trail.length - 1];
+        if (!tail || Math.hypot(livePos.current.x - tail.x, livePos.current.z - tail.z) > 0.28) {
+          trail.push({ x: livePos.current.x, z: livePos.current.z });
+          if (trail.length > 180) trail.shift();
+        }
+      } else if (trailValue.current.length) {
+        trailValue.current = [];
+      }
       if (pathRef.current) {
         if (route && route.length) {
           const pts = [livePos.current, ...route].map((pt) => `${pt.x.toFixed(3)},${pt.z.toFixed(3)}`).join(' ');
           pathRef.current.setAttribute('points', pts);
         } else {
           pathRef.current.setAttribute('points', '');
+        }
+      }
+      if (trailRef.current) {
+        const tr = trailValue.current;
+        if (tr && tr.length) {
+          trailRef.current.setAttribute('points', tr.map((pt) => `${pt.x.toFixed(3)},${pt.z.toFixed(3)}`).join(' '));
+        } else {
+          trailRef.current.setAttribute('points', '');
         }
       }
       // Other characters stream their live poses into liveRef each frame.
@@ -352,6 +373,7 @@ export function PossessionMinimap({
             <circle cx={dest.x} cy={dest.z} r={0.13} className="mm-dest-dot" />
           </g>
         ) : null}
+        <polyline ref={trailRef} points="" className="mm-trail" />
         <polyline ref={pathRef} points="" className="mm-path" />
         <polygon ref={activeRef} points="" className="mm-active" />
       </svg>
@@ -365,7 +387,7 @@ export default function PossessionHud({
   characters, hint, hover, fullscreen, inputRef, world, pois, poseRef, liveRef, agentIds, ambientSeats, reducedMotion,
   onCycleCam, onSit, onInteract, onToggleArrange, onResetLayout, onSwitchTo, onOpenAgent,
   onReturnGuide, onExit, onFloorChange, onToggleFullscreen,
-  mapOpen, setMapOpen, mapDest, mapPath, mapWalk, onMapPick, onMapStart, onMapStop,
+  mapOpen, setMapOpen, mapDest, mapPath, mapWalk, mapProgress, mapLength, onMapPick, onMapStart, onMapStop,
   meetings, meetingActive, onMeeting, onMeetingEnd, exterior, onToggleExterior,
 }) {
   const isGuide = Boolean(activeChar?.isGuide);
@@ -600,6 +622,7 @@ export default function PossessionHud({
         path={mapPath}
         dest={mapDest}
         expanded={mapOpen}
+        progress={mapProgress}
         onExpand={() => setMapOpen((v) => !v)}
       />
 
@@ -643,9 +666,11 @@ export default function PossessionHud({
                   <span><i className="lg lg-path" /> Route</span>
                 </div>
                 <p className="possession-map-note">
-                  {mapDest
-                    ? 'Destination selected. Start to walk the route, or pick another spot.'
-                    : 'No destination yet — walking stays manual (WASD / joystick).'}
+                  {mapWalk
+                    ? `Walking · ${Math.round((mapProgress || 0) * 100)}% of ${Math.round(mapLength || 0)} m. The route shortens as you move.`
+                    : mapDest
+                      ? `Destination selected (${Math.round(mapLength || 0)} m). Start to walk the route, or pick another spot.`
+                      : 'No destination yet — walking stays manual (WASD / joystick).'}
                 </p>
                 <div className="possession-map-actions">
                   <button

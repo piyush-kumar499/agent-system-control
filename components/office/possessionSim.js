@@ -201,24 +201,28 @@ export function createAgentSim({ world, agents, activeId, plan }) {
   /* ── Meeting dispatch ────────────────────────────────────────────────── */
 
   sim.dispatch = ({ chairIds, roomId, roomIds, label, standIds }) => {
-    if (sim.meeting) return { queued: 0, label: sim.meetingLabel };
+    // Switching rooms while a meeting runs is allowed: everyone re-routes from
+    // wherever they are now (seat or floor) to the new room.
     const areas = new Set(roomIds?.length ? roomIds : (roomId ? [roomId] : []));
+    const roomPool = [...chairById.values()].filter((s) => areas.has(s.roomId));
     let pool = (chairIds?.length ? chairIds.map((id) => chairById.get(id)).filter(Boolean) : [])
       .filter((seat) => areas.size === 0 || areas.has(seat.roomId));
-    if (!pool.length) pool = [...chairById.values()].filter((s) => areas.has(s.roomId));
+    if (!pool.length) pool = roomPool;
+    // Free chairs first, then chairs already held by someone moving with us.
+    const moving = new Set([...state.values()].filter((s) => s.agent).map((s) => s.id));
     const free = pool.filter((seat) => {
       const owner = claim.get(chairKey(seat));
-      return !owner || owner === seat.agentId;
+      return !owner || owner === seat.agentId || moving.has(owner);
     });
-    if (!free.length) free.push(...pool);
+    const usable = free.length ? free : pool;
     const people = [...state.values()]
       .filter((s) => s.agent)
       .sort((a, b) => Number(a.meeting) - Number(b.meeting) || a.id.localeCompare(b.id));
-    const seated = Math.min(free.length, people.length);
+    const seated = Math.min(usable.length, people.length);
     const picked = [];
     for (let i = 0; i < seated; i += 1) {
       const st = people[i];
-      const seat = free[i];
+      const seat = usable[i];
       const key = chairKey(seat);
       claim.set(key, st.id);
       st.meeting = true;
@@ -226,25 +230,30 @@ export function createAgentSim({ world, agents, activeId, plan }) {
       st.route = 'meeting';
       st.meetChair = key;
       st.meetSeat = seat;
-      st.queue = routeBetween(st, st.pose, standPoint(seat));
+      // Re-route from the live pose so a room change mid-meeting walks, not teleports.
+      st.queue = routeBetween(st, st.pose, seat);
       st.pause = 0;
       st.roomId = seat.roomId;
+      st.chair = key;
       picked.push(st.id);
     }
-    // A few more people stand around the room's edge so it reads like a real meeting.
+    // A couple more people stand around the room's edge so it reads like a real
+    // meeting. They are part of the meeting and return home with everyone else.
     const extras = people.slice(seated, seated + 2);
     for (const st of extras) {
-      if (st.meeting) continue;
-      const seat = st.meetSeat || st.ownSeatTarget;
-      const around = st.route === 'meeting' ? null : roomEdgeSpot(world, areas, st.id);
+      if (picked.includes(st.id)) continue;
+      const around = roomEdgeSpot(world, areas, st.id);
       if (!around) continue;
       st.meeting = true;
       st.mode = 'walk';
       st.route = 'meeting-stand';
       st.meetChair = null;
+      st.meetSeat = null;
       st.queue = routeBetween(st, st.pose, around);
       st.standAt = around;
       st.pause = 0;
+      const area = (world.roomsInfo || []).find((r) => areas.has(r.id));
+      if (area) st.roomId = area.id;
       picked.push(st.id);
     }
     sim.meeting = { roomIds: [...areas], label };
@@ -258,23 +267,38 @@ export function createAgentSim({ world, agents, activeId, plan }) {
     for (const st of state.values()) {
       if (!st.meeting) continue;
       st.meeting = false;
-      st.route = 'return';
-      st.mode = 'walk';
-      st.queue = [];
-      const home = ownChair.get(st.id);
-      if (home) {
-        st.roomId = home.roomId;
-        st.queue = routeBetween(st, st.pose, standPoint(home));
-        st.chair = chairKey(home);
-        claim.set(st.chair, st.id);
-      } else {
-        st.queue = [];
-        st.mode = 'seated';
-        st.timer = 10;
-      }
       st.meetChair = null;
       st.meetSeat = null;
       st.standAt = null;
+      const home = ownChair.get(st.id);
+      if (!home) {
+        // No desk of its own: settle where it is instead of walking nowhere.
+        st.mode = 'seated';
+        st.timer = 10;
+        st.queue = [];
+        st.route = null;
+        n += 1;
+        continue;
+      }
+      const key = chairKey(home);
+      claim.set(key, st.id);
+      st.roomId = home.roomId;
+      st.chair = key;
+      const up = standPoint(home);
+      // Already standing at the right side of the desk? Sit straight down.
+      if (Math.hypot(st.pose.x - up.x, st.pose.z - up.z) < 0.35) {
+        st.pose = sitPose(home);
+        st.mode = 'seated';
+        st.timer = 12 + (seed(st.id) % 90) / 10;
+        st.queue = [];
+        st.route = null;
+        st.amp = 0;
+      } else {
+        st.route = 'return';
+        st.mode = 'walk';
+        st.queue = routeBetween(st, st.pose, up);
+        st.pause = 0;
+      }
       n += 1;
     }
     sim.meeting = null;
@@ -293,8 +317,8 @@ export function createAgentSim({ world, agents, activeId, plan }) {
       if (st.mode === 'walk') {
         const target = st.queue[0];
         if (!target) {
-          if (st.route === 'return' || st.route === 'meeting') {
-            const seat = st.route === 'meeting' ? st.meetSeat : chairById.get(st.chair);
+          if (st.route === 'return') {
+            const seat = chairById.get(st.chair);
             if (seat) {
               st.pose = sitPose(seat);
               st.chair = chairKey(seat);
@@ -302,6 +326,20 @@ export function createAgentSim({ world, agents, activeId, plan }) {
             }
             st.mode = 'seated';
             st.timer = 12 + (seed(st.id) % 140) / 10;
+            st.amp = 0;
+          } else if (st.route === 'meeting') {
+            if (st.meetSeat) {
+              st.pose = sitPose(st.meetSeat);
+              st.chair = chairKey(st.meetSeat);
+              st.roomId = st.meetSeat.roomId;
+              st.mode = 'seated';
+              st.timer = 30;
+            } else {
+              st.mode = 'stand';
+            }
+            st.amp = 0;
+          } else if (st.route === 'meeting-stand') {
+            st.mode = 'stand';
             st.amp = 0;
           } else {
             st.mode = 'seated';
@@ -323,6 +361,15 @@ export function createAgentSim({ world, agents, activeId, plan }) {
               st.amp = 0;
             }
           }
+        }
+        continue;
+      }
+
+      if (st.mode === 'stand') {
+        st.amp = 0;
+        if (!st.meeting) {
+          st.standAt = null;
+          beginReturn(st);
         }
         continue;
       }

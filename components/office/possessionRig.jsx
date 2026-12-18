@@ -48,8 +48,10 @@ export default function PlayerRig({
   camModeRef.current = camMode;
   const onStairsRef = useRef(onStairs);
   onStairsRef.current = onStairs;
-  const walkCmd = useRef(null);
-  walkCmd.current = walkCmdRef;
+  const walkCmd = useRef({ active: false, path: [], idx: 0 });
+  // Callers pass the ref that holds the command; keep a direct handle on the
+  // command object itself so `.active` / `.path` are the live values.
+  walkCmd.current = walkCmdRef?.current || walkCmd.current;
   const arriveRef = useRef(onArrive);
   arriveRef.current = onArrive;
 
@@ -325,9 +327,27 @@ export default function PlayerRig({
       const cmd = walkCmd.current;
       if (st.seatedItemId) standUpInternal(true);
       const path = cmd.path || [];
-      let target = path[cmd.idx];
-      // Skip waypoints we have already reached.
-      while (target && Math.hypot(target.x - st.x, target.z - st.z) < 0.22) {
+      if (!path.length) {
+        cmd.active = false;
+        st.moving = false;
+        st.speed = 0;
+        arriveRef.current?.('done');
+        return;
+      }
+      const last = path.length - 1;
+      const RAD = 0.2;
+      let target = path[Math.min(cmd.idx, last)];
+      // Snap forward to the last waypoint we can already stand on, so the route
+      // shortens itself as the character moves instead of hugging every corner.
+      while (cmd.idx < last) {
+        const nxt = path[cmd.idx + 1];
+        if (Math.hypot(nxt.x - st.x, nxt.z - st.z) <= Math.hypot(target.x - st.x, target.z - st.z) - 0.02) {
+          cmd.idx += 1;
+          target = path[cmd.idx];
+        } else break;
+      }
+      // Reached it? Advance (the final point gets a tighter tolerance).
+      while (target && Math.hypot(target.x - st.x, target.z - st.z) < (cmd.idx === last ? 0.1 : RAD)) {
         cmd.idx += 1;
         target = path[cmd.idx];
       }
@@ -336,6 +356,7 @@ export default function PlayerRig({
         st.moving = false;
         st.running = false;
         st.speed = 0;
+        cmd.progress = 1;
         arriveRef.current?.('done');
       } else {
         const dx = target.x - st.x;
@@ -343,12 +364,12 @@ export default function PlayerRig({
         const dist = Math.hypot(dx, dz) || 1;
         const dirX = dx / dist;
         const dirZ = dz / dist;
-        const speed = 2.9;
+        const speed = 3.2;
         const targetHeading = Math.atan2(dirX, dirZ);
-        st.heading = dampAngle(st.heading, targetHeading, 10, dt);
+        st.heading = dampAngle(st.heading, targetHeading, 12, dt);
         // Ease the camera round behind the walker, like manual forward walking.
         if (!reducedMotionRef.current) {
-          st.camYaw = dampAngle(st.camYaw, st.heading, 1.7, dt);
+          st.camYaw = dampAngle(st.camYaw, st.heading, 2.4, dt);
         } else {
           st.camYaw = st.heading;
         }
@@ -356,21 +377,38 @@ export default function PlayerRig({
         const nx = st.x + dirX * step;
         const nz = st.z + dirZ * step;
         let moved = false;
-        if (!blockedAt(nx, st.z)) { st.x = nx; moved = true; }
-        if (!blockedAt(st.x, nz)) { st.z = nz; moved = true; }
+        if (!blockedAt(nx, nz)) {
+          st.x = nx;
+          st.z = nz;
+          moved = true;
+        } else if (!blockedAt(nx, st.z)) {
+          st.x = nx;
+          moved = true;
+        } else if (!blockedAt(st.x, nz)) {
+          st.z = nz;
+          moved = true;
+        }
         if (!moved) {
-          cmd.active = false;
-          st.moving = false;
-          st.speed = 0;
-          arriveRef.current?.('blocked');
-        } else if (Math.hypot(target.x - st.x, target.z - st.z) < 0.22) {
-          cmd.idx += 1;
-          if (cmd.idx >= path.length) {
+          cmd.stuck = (cmd.stuck || 0) + 1;
+          // A single snag on a smoothed corner should not kill the whole walk:
+          // step to the next waypoint, and only give up if that keeps failing.
+          if (cmd.idx < last) {
+            cmd.idx += 1;
+          }
+          if (cmd.stuck > 6) {
             cmd.active = false;
             st.moving = false;
             st.speed = 0;
-            arriveRef.current?.('done');
+            arriveRef.current?.('blocked');
           }
+        } else {
+          cmd.stuck = 0;
+        }
+        if (cmd.active) {
+          const remaining = Math.hypot(target.x - st.x, target.z - st.z) + step * Math.max(0, last - cmd.idx);
+          cmd.progress = Math.max(0, Math.min(1, 1 - remaining / (cmd.total || Math.max(remaining, 0.001))));
+          // Live position for the map route preview.
+          cmd.pose = { x: st.x, z: st.z, idx: cmd.idx };
         }
         st.moving = true;
         st.running = false;

@@ -639,6 +639,7 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 .mm-poi-guide { fill: #fbbf24; stroke: #fff7ed; stroke-width: .05; }
 .mm-active { fill: #f8fafc; stroke: #7c6cf6; stroke-width: .07; }
 .mm-path { fill: none; stroke: #a78bfa; stroke-width: .075; stroke-dasharray: .34 .26; stroke-linecap: round; stroke-linejoin: round; opacity: .95; pointer-events: none; }
+.mm-trail { fill: none; stroke: rgba(167, 139, 250, .38); stroke-width: .06; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .mm-dest-ring { fill: none; stroke: #fbbf24; stroke-width: .06; opacity: .85; }
 .mm-dest-dot { fill: #fbbf24; stroke: #fff7ed; stroke-width: .04; }
 @media (hover: none), (pointer: coarse), (max-width: 820px) {

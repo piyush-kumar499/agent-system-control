@@ -131,6 +131,30 @@ function clearLine(grid, a, b) {
   return true;
 }
 
+/* Nearest walkable point to an arbitrary spot (for a click on furniture). */
+export function nearestWalkable(world, blockers, pt) {
+  if (!world || !blockers || !pt) return null;
+  const b = world.bounds || { x0: -20, x1: 20, z0: -20, z1: 20 };
+  if (inside(pt.x, pt.z, blockers, b)) return { x: pt.x, z: pt.z };
+  const grid = gridFor(world, blockers);
+  const cell = nearestFree(grid, cellOf(grid, pt.x, pt.z).i, cellOf(grid, pt.x, pt.z).j);
+  if (!cell) return null;
+  const c = centerOf(grid, cell.i, cell.j);
+  // Refine: walk out from the cell centre toward the click as far as it stays free.
+  const dist = Math.hypot(pt.x - c.x, pt.z - c.z);
+  if (dist < 0.01) return c;
+  const steps = Math.max(1, Math.ceil(dist / 0.08));
+  let best = c;
+  for (let s = 1; s <= steps; s += 1) {
+    const t = s / steps;
+    const x = c.x + (pt.x - c.x) * t;
+    const z = c.z + (pt.z - c.z) * t;
+    if (!inside(x, z, blockers, b)) break;
+    best = { x, z };
+  }
+  return best;
+}
+
 /**
  * Plan a walkable path between two points on the current floor.
  * Returns an array of {x,z} waypoints (excluding the start) or null.
@@ -138,9 +162,19 @@ function clearLine(grid, a, b) {
 export function planPath(world, blockers, from, to) {
   if (!world || !from || !to || !blockers) return null;
   const grid = gridFor(world, blockers);
+  const bounds = world.bounds || grid;
+  // Straight shot: nothing between here and there, so walk the line instead of
+  // detouring through grid cells. This keeps routes visibly direct.
+  const goalFree = inside(to.x, to.z, blockers, bounds);
+  if (goalFree && clearLine(grid, from, to)) return [{ x: to.x, z: to.z }];
   const startCell = nearestFree(grid, cellOf(grid, from.x, from.z).i, cellOf(grid, from.x, from.z).j);
   const goalCell = nearestFree(grid, cellOf(grid, to.x, to.z).i, cellOf(grid, to.x, to.z).j);
   if (!startCell || !goalCell) return null;
+  if (startCell.i === goalCell.i && startCell.j === goalCell.j) {
+    // Same cell: a straight walk to the exact point when the line is clear.
+    const direct = goalFree ? [{ x: to.x, z: to.z }] : null;
+    if (direct && clearLine(grid, from, to)) return direct;
+  }
   const total = grid.w * grid.h;
   const gScore = new Float32Array(total).fill(Infinity);
   const came = new Int32Array(total).fill(-1);

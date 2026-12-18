@@ -11,7 +11,7 @@ import { mapRealRooms } from './Office3D';
 import PossessionHud from './PossessionHud';
 import PossessionScene from './PossessionScene';
 import { createAgentSim, meetingSpots } from './possessionSim';
-import { planPath } from './possessionNav';
+import { planPath, nearestWalkable } from './possessionNav';
 import { computeBlockersByFloor, computeBoot } from './possessionBoot';
 import {
   applyOverrides, blockersFor, buildWorlds, findFreeNear, persistLayoutStore, persistParkedStore,
@@ -86,9 +86,12 @@ export default function Possession({
   const [mapDest, setMapDest] = useState(null);
   const [mapPath, setMapPath] = useState(null);
   const [mapWalk, setMapWalk] = useState(false);
+  const [mapProgress, setMapProgress] = useState(null);
+  const [mapLength, setMapLength] = useState(0);
   const [meetingKey, setMeetingKey] = useState(null);
   const [exterior, setExterior] = useState(false);
   const walkCmdRef = useRef({ active: false, path: [], idx: 0 });
+  const mapRef = useRef(null);
 
   const rootRef = useRef(null);
   const poseRef = useRef({
@@ -297,8 +300,13 @@ export default function Possession({
       walkCmdRef.current.active = false;
       walkCmdRef.current.path = [];
       walkCmdRef.current.idx = 0;
+      walkCmdRef.current.progress = 0;
+      walkCmdRef.current.total = 0;
+      walkCmdRef.current.stuck = 0;
+      walkCmdRef.current.pose = null;
     }
     setMapWalk(false);
+    setMapProgress(null);
     if (!quiet) setHint('Stopped');
   }, []);
 
@@ -306,40 +314,93 @@ export default function Possession({
     stopWalk(true);
     setMapDest(null);
     setMapPath(null);
+    setMapProgress(null);
   }, [stopWalk]);
 
   const onMapPick = useCallback((pt) => {
     if (!pt) return;
     const pose = poseRef.current;
     const from = pose && pose.floor === world.floor ? { x: pose.x, z: pose.z } : { x: spawn.x, z: spawn.z };
-    const route = planPath(world, blockers, from, pt)
-      || planPath(world, blockers, from, { x: pt.x, z: pt.z });
-    if (!route || !route.length) {
+    // Snap the click to the nearest walkable spot so furniture/walls still get a
+    // sensible destination instead of a dead pick.
+    const goal = nearestWalkable(world, blockers, pt);
+    if (!goal) {
       showHint('That spot is blocked — pick an open area');
       return;
     }
+    const route = planPath(world, blockers, from, goal);
+    if (!route || !route.length) {
+      // Already standing there.
+      showHint('You are already there');
+      return;
+    }
     stopWalk(true);
-    setMapDest({ x: pt.x, z: pt.z });
+    setMapDest({ x: goal.x, z: goal.z });
     setMapPath(route);
+    setMapProgress(0);
+    const len = route.reduce((sum, p, i) => (
+      sum + (i === 0 ? Math.hypot(p.x - from.x, p.z - from.z) : Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z))
+    ), 0);
+    setMapLength(len);
   }, [world, blockers, poseRef, spawn, showHint, stopWalk]);
 
   const startWalk = useCallback(() => {
     if (!mapPath || !mapPath.length) return;
     if (status.seated) queue('sit');
     const cmd = walkCmdRef.current;
+    const pose = poseRef.current;
+    const len = mapPath.reduce((sum, p, i) => (
+      sum + (i === 0
+        ? Math.hypot(p.x - (pose?.x ?? spawn.x), p.z - (pose?.z ?? spawn.z))
+        : Math.hypot(p.x - mapPath[i - 1].x, p.z - mapPath[i - 1].z))
+    ), 0);
     cmd.active = true;
     cmd.path = mapPath.map((p) => ({ x: p.x, z: p.z }));
     cmd.idx = 0;
+    cmd.stuck = 0;
+    cmd.progress = 0;
+    cmd.total = Math.max(0.5, len);
+    cmd.pose = null;
+    setMapLength(len);
     setMapWalk(true);
     setMapOpen(false);
     inputRef.current.keys.clear();
     inputRef.current.joy = { x: 0, y: 0 };
-    setHint('Walking to your destination');
-  }, [mapPath, status.seated, queue]);
+    setHint(`Walking · ${Math.round(len)} m`);
+  }, [mapPath, status.seated, queue, poseRef, spawn]);
+
+  // Stream the live route into the maps while auto-walking: trim the walked
+  // part so the drawn line always starts exactly at the character.
+  useEffect(() => {
+    if (!mapWalk) return undefined;
+    let raf = 0;
+    let last = 0;
+    const tick = (now) => {
+      raf = requestAnimationFrame(tick);
+      if (now - last < 90) return;
+      last = now;
+      const cmd = walkCmdRef.current;
+      const p = cmd?.pose;
+      if (!cmd?.active || !p) return;
+      setMapProgress(cmd.progress || 0);
+      setMapPath((prev) => {
+        if (!prev || !prev.length) return prev;
+        const rest = prev.slice(Math.min(cmd.idx, prev.length - 1));
+        // Keep the remaining route live; the map draws a pen line from the
+        // character to the first remaining waypoint itself.
+        if (rest.length === prev.length) return prev;
+        return rest;
+      });
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [mapWalk]);
 
   const onArrive = useCallback((reason) => {
     walkCmdRef.current.active = false;
+    walkCmdRef.current.pose = null;
     setMapWalk(false);
+    setMapProgress(null);
     if (reason === 'done') {
       setMapPath(null);
       setMapDest(null);
@@ -521,6 +582,11 @@ export default function Possession({
     }
   }, [showHint]);
 
+  const mapOpenRef = useRef(false);
+  mapOpenRef.current = mapOpen;
+  const setMapOpenSafe = useCallback((v) => { setMapOpen(Boolean(v)); }, []);
+  mapRef.current = setMapOpenSafe;
+
   actionsRef.current = {
     exit: exitPossession,
     toggleSwitch,
@@ -557,6 +623,7 @@ export default function Possession({
       const code = e.code;
       if (code === 'Escape') {
         e.preventDefault();
+        if (mapOpenRef.current) { setMapOpenSafe(false); return; }
         actionsRef.current.exit();
         return;
       }
@@ -737,6 +804,8 @@ export default function Possession({
         mapDest={mapDest}
         mapPath={mapPath}
         mapWalk={mapWalk}
+        mapProgress={mapProgress}
+        mapLength={mapLength}
         onMapPick={onMapPick}
         onMapStart={startWalk}
         onMapStop={() => stopWalk(false)}
