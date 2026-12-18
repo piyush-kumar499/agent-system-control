@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 const CAM_LABELS = {
   shoulder: 'Over-the-shoulder',
@@ -60,10 +60,120 @@ export function Joystick({ inputRef }) {
   );
 }
 
+/* ── Corner minimap: live floor plan with the controlled character ─────── */
+
+function minimapFrame(world) {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  const add = (x, z) => {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    z0 = Math.min(z0, z);
+    z1 = Math.max(z1, z);
+  };
+  for (const r of world.roomsInfo || []) {
+    add(r.x0, r.z0);
+    add(r.x1, r.z1);
+  }
+  if (world.gate) add(world.gate.x, world.gate.z);
+  if (world.lift) add(world.lift.x, world.lift.z);
+  for (const s of world.stairs || []) {
+    add(s.x - s.w / 2, s.z - s.d / 2);
+    add(s.x + s.w / 2, s.z + s.d / 2);
+  }
+  if (!Number.isFinite(x0)) {
+    const b = world.bounds || { x0: -12, x1: 12, z0: -12, z1: 12 };
+    x0 = b.x0; x1 = b.x1; z0 = b.z0; z1 = b.z1;
+  }
+  const pad = 1.1;
+  x0 -= pad; x1 += pad; z0 -= pad; z1 += pad;
+  return { x0, z0, w: Math.max(6, x1 - x0), h: Math.max(6, z1 - z0) };
+}
+
+export function PossessionMinimap({ world, floor, status, pois }) {
+  const frame = useMemo(() => minimapFrame(world), [world]);
+  const px = Math.min(Math.max(status?.x ?? 0, frame.x0 + 0.4), frame.x0 + frame.w - 0.4);
+  const pz = Math.min(Math.max(status?.z ?? 0, frame.z0 + 0.4), frame.z0 + frame.h - 0.4);
+  const heading = typeof status?.heading === 'number' ? status.heading : 0;
+  const r = 0.52;
+  const tip = [px + Math.sin(heading) * r, pz + Math.cos(heading) * r];
+  const left = [px + Math.sin(heading + 2.65) * r * 0.62, pz + Math.cos(heading + 2.65) * r * 0.62];
+  const right = [px + Math.sin(heading - 2.65) * r * 0.62, pz + Math.cos(heading - 2.65) * r * 0.62];
+  const rooms = world.roomsInfo || [];
+  return (
+    <div className="possession-minimap" aria-label={`Minimap · Floor ${floor}`}>
+      <div className="possession-minimap-head">
+        <strong>Floor {floor}</strong>
+        <span>{status?.loc || 'Office'}</span>
+      </div>
+      <svg viewBox={`${frame.x0} ${frame.z0} ${frame.w} ${frame.h}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <rect x={frame.x0} y={frame.z0} width={frame.w} height={frame.h} rx={0.35} className="mm-frame" />
+        {world.corridor ? (
+          <rect
+            x={world.slab?.x0 ?? frame.x0}
+            y={world.corridor.z0}
+            width={Math.max(0, (world.slab?.x1 ?? frame.x0 + frame.w) - (world.slab?.x0 ?? frame.x0))}
+            height={Math.max(0, world.corridor.z1 - world.corridor.z0)}
+            className="mm-corridor"
+          />
+        ) : null}
+        {rooms.map((room) => {
+          const w = room.x1 - room.x0;
+          const h = room.z1 - room.z0;
+          const corridor = /corridor/i.test(room.name || '');
+          return (
+            <g key={`${room.id || room.name}-${room.x0}`}>
+              <rect x={room.x0} y={room.z0} width={w} height={h} className={corridor ? 'mm-room mm-corridor-room' : 'mm-room'} />
+              {w > 3.2 && h > 2.2 ? (
+                <text x={(room.x0 + room.x1) / 2} y={(room.z0 + room.z1) / 2 + 0.22} className="mm-label">
+                  {(room.name || '').split(' ')[0]}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        {(world.stairs || []).map((s) => (
+          <g key={s.id}>
+            <circle cx={s.x} cy={s.z} r={0.42} className={s.dir === 'up' ? 'mm-stair mm-stair-up' : 'mm-stair mm-stair-down'} />
+            <text x={s.x} y={s.z + 0.22} className="mm-marker">{s.dir === 'up' ? '↑' : '↓'}</text>
+          </g>
+        ))}
+        {world.lift ? (
+          <g>
+            <circle cx={world.lift.x} cy={world.lift.z} r={0.42} className="mm-lift" />
+            <text x={world.lift.x} y={world.lift.z + 0.22} className="mm-marker">L</text>
+          </g>
+        ) : null}
+        {floor === 1 && world.gate ? (
+          <g>
+            <circle cx={world.gate.x} cy={world.gate.z} r={0.42} className="mm-gate" />
+            <text x={world.gate.x} y={world.gate.z + 0.22} className="mm-marker">G</text>
+          </g>
+        ) : null}
+        {(pois || []).map((p) => (
+          <circle
+            key={p.id}
+            cx={p.x}
+            cy={p.z}
+            r={0.26}
+            className={p.isGuide ? 'mm-poi mm-poi-guide' : 'mm-poi'}
+          />
+        ))}
+        <polygon
+          points={`${tip[0]},${tip[1]} ${left[0]},${left[1]} ${right[0]},${right[1]}`}
+          className="mm-active"
+        />
+      </svg>
+    </div>
+  );
+}
+
 export default function PossessionHud({
   activeChar, status, floorNumbers, floor, camMode, arrange, selectedLabel, controlsOpen,
   toggleControls, switchOpen, toggleSwitch, closeSwitch, switchQuery, setSwitchQuery,
-  characters, hint, hover, fullscreen, inputRef,
+  characters, hint, hover, fullscreen, inputRef, world, pois,
   onCycleCam, onSit, onInteract, onToggleArrange, onResetLayout, onSwitchTo, onOpenAgent,
   onReturnGuide, onExit, onFloorChange, onToggleFullscreen,
 }) {
@@ -105,7 +215,7 @@ export default function PossessionHud({
             <select
               aria-label="Go to floor"
               value={floor}
-              onChange={(e) => onFloorChange(Number(e.target.value))}
+              onChange={(e) => { onFloorChange(Number(e.target.value)); e.currentTarget.blur(); }}
             >
               {floorNumbers.map((n) => <option key={n} value={n}>Floor {n}</option>)}
             </select>
@@ -254,6 +364,8 @@ export default function PossessionHud({
           </div>
         </aside>
       ) : null}
+
+      <PossessionMinimap world={world} floor={floor} status={status} pois={pois} />
 
       <Joystick inputRef={inputRef} />
 

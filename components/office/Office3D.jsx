@@ -148,6 +148,93 @@ export function SpriteLabel({ title, subtitle, accent = '#7c6cf6', dot = false, 
   );
 }
 
+function fitFont(ctx, text, maxWidth, size, weight = 700) {
+  const family = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+  ctx.font = `${weight} ${size}px ${family}`;
+  while (ctx.measureText(text).width > maxWidth && size > 18) {
+    size -= 2;
+    ctx.font = `${weight} ${size}px ${family}`;
+  }
+  return size;
+}
+
+/** Edulari HQ brand board shown on the main building face. */
+export function BrandBoard({ position = [0, 4.6, 0], width = 7.6, height = 3.8, rotationY = 0 }) {
+  const tex = useMemo(() => {
+    const W = 1024;
+    const H = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    roundRect(ctx, 8, 8, W - 16, H - 16, 44);
+    ctx.fillStyle = 'rgba(7, 12, 23, 0.94)';
+    ctx.fill();
+    const border = ctx.createLinearGradient(0, 0, W, H);
+    border.addColorStop(0, '#7c6cf6');
+    border.addColorStop(0.5, '#fbbf24');
+    border.addColorStop(1, '#7c6cf6');
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = border;
+    ctx.stroke();
+
+    // Logo mark: rounded square with the Edulari "E" and an orbit dot.
+    const bx = 66;
+    const by = 132;
+    const bs = 248;
+    const badge = ctx.createLinearGradient(bx, by, bx + bs, by + bs);
+    badge.addColorStop(0, '#4f46e5');
+    badge.addColorStop(1, '#7c6cf6');
+    roundRect(ctx, bx, by, bs, bs, 54);
+    ctx.fillStyle = badge;
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 150px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('E', bx + bs / 2, by + bs / 2 + 6);
+    ctx.beginPath();
+    ctx.arc(bx + bs - 18, by + 18, 22, 0, Math.PI * 2);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#f8fafc';
+    fitFont(ctx, 'EDULARI', 640, 116, 800);
+    ctx.fillText('EDULARI', 356, 226);
+
+    ctx.fillStyle = '#fbbf24';
+    fitFont(ctx, 'HEAD QUARTER (HQ)', 620, 66, 800);
+    ctx.fillText('HEAD QUARTER (HQ)', 356, 336);
+
+    ctx.fillStyle = '#a8b7cf';
+    fitFont(ctx, 'Founder · Piyush Chaurasiya', 620, 52, 600);
+    ctx.fillText('Founder · Piyush Chaurasiya', 356, 420);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }, []);
+
+  useEffect(() => () => tex.dispose(), [tex]);
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      <mesh position={[0, 0, -0.05]}>
+        <boxGeometry args={[width + 0.18, height + 0.18, 0.08]} />
+        <meshStandardMaterial color="#0b1220" roughness={0.65} />
+      </mesh>
+      <mesh>
+        <planeGeometry args={[width, height]} />
+        <meshBasicMaterial map={tex} transparent depthWrite={false} toneMapped={false} side={THREE.DoubleSide} />
+      </mesh>
+    </group>
+  );
+}
+
 /* â”€â”€ GLB helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 function usePropModel(url) {
@@ -1101,6 +1188,7 @@ function RealOffice({ layout, mapping, view, selectedRoomId, selectedPhysicalId,
     <group>
       <Grounds />
       <ShellBuilding center={layout.center} />
+      <BrandBoard position={[0, 4.9, 11.82]} width={7.4} height={3.7} />
       <OrbitGuideGlb
         position={[-1.5, -0.32, 14.1]}
         rotationY={Math.PI}
@@ -1603,6 +1691,8 @@ function ProcBuilding({ floors, totalAgents }) {
         <boxGeometry args={[4.4, 2.7, 0.12]} />
         <meshStandardMaterial color="#8ab6dc" roughness={0.15} metalness={0.5} emissive="#ffd9a8" emissiveIntensity={0.28} />
       </mesh>
+      {/* Mounted above the entrance canopy, clear of the porch roof. */}
+      <BrandBoard position={[0, 5.55, PROC_D / 2 + 0.18]} width={8.0} height={3.6} />
       <SpriteLabel
         title="Edulari HQ"
         subtitle={`${floors.length} ${floors.length === 1 ? 'floor' : 'floors'} Â· ${totalAgents} AI instructors`}
@@ -2074,6 +2164,7 @@ const Office3D = forwardRef(function Office3D(
   const pickCharacter = onPossess || onAgent;
   const layout = summary?.layout;
   const floors = layout?.floors || [];
+  const serverFloors = floors.filter((f) => !f.synthetic);
   const roomFocusId = roomFocus?.id || null;
   const rootRef = useRef();
   const cameraRef = useRef();
@@ -2085,13 +2176,14 @@ const Office3D = forwardRef(function Office3D(
   );
   const totalAgents = agents.length;
 
-  // Use the detailed real shell while the server's rooms fit comfortably in
-  // the physical team rooms; otherwise build the procedural office instead.
+  // Use the detailed real shell while the server's ground floor fits comfortably
+  // in the physical team rooms; otherwise build the procedural office instead.
+  // Extra (empty) upper floors do not disqualify the real shell.
   const mapping = useMemo(
-    () => (layout && floors.length === 1 && totalAgents <= REAL_MAX_AGENTS
-      ? mapRealRooms(OFFICE_LAYOUT, floors[0]?.rooms || [])
+    () => (layout && serverFloors.length === 1 && totalAgents <= REAL_MAX_AGENTS
+      ? mapRealRooms(OFFICE_LAYOUT, serverFloors[0]?.rooms || [])
       : null),
-    [layout, floors, totalAgents],
+    [layout, serverFloors, totalAgents],
   );
   const real = Boolean(mapping);
 
@@ -2167,6 +2259,9 @@ const Office3D = forwardRef(function Office3D(
   useEffect(() => { onSharedRooms?.(sharedRooms); }, [sharedRooms, onSharedRooms]);
 
   const effectiveView = view === 'room' && cameraRoom ? 'room' : view === 'company' ? 'company' : 'floor';
+  // The detailed shell shows floor 1 (and the whole-building view); synthetic
+  // upper floors render as their own walkable floor scenes.
+  const showReal = real && !(selectedFloor > 1 && effectiveView === 'floor');
 
   const api = useMemo(() => ({
     dolly: (factor) => cameraRef.current?.dolly(factor),
@@ -2260,7 +2355,7 @@ const Office3D = forwardRef(function Office3D(
           <Environment files={`${ASSETS}/hdri/studio_small_09_1k.hdr`} environmentIntensity={0.5} />
           <CameraRig
             ref={cameraRef}
-            mode={real ? 'real' : 'proc'}
+            mode={showReal ? 'real' : 'proc'}
             view={effectiveView}
             floor={selectedFloor}
             floorCount={floors.length}
@@ -2268,7 +2363,7 @@ const Office3D = forwardRef(function Office3D(
             compactCount={compactCount}
             onZoomLevel={onZoomLevel}
           />
-          {real ? (
+          {showReal ? (
             <>
               <Grounds />
               <RealOffice

@@ -97,7 +97,19 @@ export default function OfficeHome() {
     if (typeof window !== 'undefined') window.localStorage.setItem('agent_office_view', next);
   };
 
-  const floors = summary.data?.layout?.floors || [];
+  const serverFloors = summary.data?.layout?.floors || [];
+  // The building always has at least two floors: an empty upper floor is
+  // synthesised client-side until the organisation fills it in.
+  const floors = useMemo(() => {
+    if (!serverFloors.length) return [];
+    const maxNo = Math.max(2, ...serverFloors.map((f) => Number(f?.number) || 0));
+    const out = [];
+    for (let n = 1; n <= maxNo; n += 1) {
+      const found = serverFloors.find((f) => Number(f.number) === n);
+      out.push(found ? { ...found } : { number: n, rooms: [], synthetic: true });
+    }
+    return out;
+  }, [serverFloors]);
   const floorOptions = floors.length ? floors : [{ number: 1, rooms: [] }];
   const currentFloor = floorOptions.find((f) => f.number === floor) || floorOptions[0];
   const hasLayout = floors.length > 0;

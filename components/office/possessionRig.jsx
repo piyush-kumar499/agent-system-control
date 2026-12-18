@@ -25,7 +25,7 @@ function seatedEyeHeight(item) {
 
 export default function PlayerRig({
   rt, floor, world, itemsMap, blockers, bounds, inputRef, camMode, arrange, baseY, spawn,
-  onStatus, onHint, poseRef, occupiedChairs,
+  onStatus, onHint, poseRef, occupiedChairs, onStairs,
 }) {
   const occupiedRef = useRef(occupiedChairs);
   occupiedRef.current = occupiedChairs;
@@ -46,6 +46,8 @@ export default function PlayerRig({
   arrangeRef.current = arrange;
   const camModeRef = useRef(camMode);
   camModeRef.current = camMode;
+  const onStairsRef = useRef(onStairs);
+  onStairsRef.current = onStairs;
   const firstCam = useRef(true);
   const look = useRef(new THREE.Vector3());
   const stat = useRef({ t: 0, seated: null, loc: '' });
@@ -78,6 +80,14 @@ export default function PlayerRig({
       }
     }
     return false;
+  };
+
+  const stairsAt = (x, z) => {
+    const list = worldRef.current.stairs || [];
+    for (const s of list) {
+      if (x > s.x - s.w / 2 && x < s.x + s.w / 2 && z > s.z - s.d / 2 && z < s.z + s.d / 2) return s;
+    }
+    return null;
   };
 
   const standUpInternal = (silent) => {
@@ -184,6 +194,7 @@ export default function PlayerRig({
     st.seatedItemId = null;
     st.speed = 0;
     st.forceDoor = null;
+    st.climbUntil = 0;
     st.doorOpen = new Array(w.doors?.length || 0).fill(0);
     st.seen = st.seen || {};
     const input = inputRef.current;
@@ -267,7 +278,8 @@ export default function PlayerRig({
     let f = keyF + (joy.y || 0);
     let rr = keyR + (joy.x || 0);
     const mag = Math.hypot(f, rr);
-    const canMove = !arrangeRef.current && !st.seatedItemId && mag > 0.06;
+    const climbing = st.climbUntil > now;
+    const canMove = !climbing && !arrangeRef.current && !st.seatedItemId && mag > 0.06;
 
     const F = { x: Math.sin(st.camYaw), z: Math.cos(st.camYaw) };
     const R = { x: -Math.cos(st.camYaw), z: Math.sin(st.camYaw) };
@@ -303,6 +315,21 @@ export default function PlayerRig({
       st.speed = 0;
     }
 
+    // Stairwells climb to the neighbouring floor instead of being walked through.
+    if (climbing) {
+      st.moving = true;
+      st.running = false;
+      st.speed = 1.6;
+    } else if (!arrangeRef.current && !st.seatedItemId) {
+      const zone = stairsAt(st.x, st.z);
+      if (zone) {
+        st.climbUntil = now + 900;
+        st.moving = true;
+        st.running = false;
+        onStairsRef.current?.(zone);
+      }
+    }
+
     // Seat eye height / camera.
     const seatedItem = st.seatedItemId ? itemsRef.current.get(st.seatedItemId) : null;
     const seatEye = seatedItem ? seatedEyeHeight(seatedItem) : 0;
@@ -317,31 +344,50 @@ export default function PlayerRig({
       firstCam.current = true;
     } else {
       const follow = mode === 'follow';
-      const dist = seatedItem ? (follow ? 4.9 : 2.7) : (follow ? 5.5 : 3.35);
+      const baseDist = seatedItem ? (follow ? 4.9 : 2.7) : (follow ? 5.5 : 3.35);
       const side = follow ? 0 : (seatedItem ? 0.55 : 0.78);
       const focusY = baseY + (seatedItem
         ? (follow ? seatEye - 0.3 : seatEye + 0.02)
         : (follow ? 1.05 : 1.45));
-      const horiz = dist * Math.cos(st.camPitch);
-      const vert = dist * Math.sin(st.camPitch) + (follow ? 0.4 : 0.25);
+      const vertBase = follow ? 0.4 : 0.25;
       const focus = { x: st.x, z: st.z };
+      // Try shorter, higher framings as well as the resting distance: small rooms
+      // get a raised close view instead of a camera jammed into the back wall.
+      const scales = [1, 0.78, 0.58, 0.42];
+      const lifts = [0, 0.42, 0.85, 1.3];
       let safe = null;
-      let safeGain = -1;
-      for (const sd of [side, -side, side * 0.5, -side * 0.5, 0]) {
-        const desired = {
-          x: st.x - F.x * horiz + R.x * sd,
-          y: focusY + vert,
-          z: st.z - F.z * horiz + R.z * sd,
-        };
-        const candidate = cameraSafe(w, focus, desired);
-        const gain = Math.hypot(candidate.x - st.x, candidate.z - st.z);
-        if (gain > safeGain + 0.2) {
-          safeGain = gain;
-          safe = candidate;
+      let bestScore = -Infinity;
+      let bestGain = 0;
+      for (let i = 0; i < scales.length; i += 1) {
+        const dist = baseDist * scales[i];
+        const horiz = dist * Math.cos(st.camPitch);
+        const vert = dist * Math.sin(st.camPitch) + vertBase;
+        for (const sd of [side, -side, side * 0.5, -side * 0.5, 0]) {
+          const desired = {
+            x: st.x - F.x * horiz + R.x * sd,
+            y: focusY + vert + lifts[i],
+            z: st.z - F.z * horiz + R.z * sd,
+          };
+          const candidate = cameraSafe(w, focus, desired);
+          const gain = Math.hypot(candidate.x - st.x, candidate.z - st.z);
+          const score = gain + lifts[i] * 0.85 + (i === 0 ? 0.02 : 0);
+          if (score > bestScore) {
+            bestScore = score;
+            safe = candidate;
+            bestGain = gain;
+          }
         }
       }
-      safe = safe || { x: st.x - F.x * horiz, y: focusY + vert, z: st.z - F.z * horiz };
-      safe.y = Math.max(baseY + 0.35, safe.y);
+      if (!safe) {
+        safe = {
+          x: st.x - F.x * baseDist,
+          y: focusY + baseDist * Math.sin(st.camPitch) + vertBase,
+          z: st.z - F.z * baseDist,
+        };
+      }
+      const bob = climbing ? Math.sin(now / 110) * 0.05 : 0;
+      safe.y = Math.max(baseY + 0.35, safe.y + bob);
+      const tight = bestGain < baseDist * 0.62;
       if (firstCam.current) {
         camera.position.set(safe.x, safe.y, safe.z);
         firstCam.current = false;
@@ -358,6 +404,12 @@ export default function PlayerRig({
         st.z + R.z * lookSide + F.z * 0.55,
       );
       camera.lookAt(look.current);
+      const targetFov = tight ? 58 : 46;
+      const nextFov = camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-6 * dt));
+      if (Math.abs(nextFov - camera.fov) > 0.01) {
+        camera.fov = nextFov;
+        camera.updateProjectionMatrix();
+      }
     }
 
     if (poseRef) poseRef.current = { x: st.x, z: st.z, floor, heading: st.heading, seatedItemId: st.seatedItemId };

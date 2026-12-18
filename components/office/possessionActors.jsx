@@ -116,6 +116,11 @@ function RealControlledActor({ rt, baseY, camMode, char, onSelfClick, reducedMot
     current.current = playClip(actions, mixer, want, current.current, reducedMotion);
   });
 
+  useEffect(() => {
+    // A freshly swapped-in model must restart its clips (walk/run/turn/sit).
+    current.current = null;
+  }, [modelKey]);
+
   useEffect(() => () => {
     if (mixer) mixer.stopAllAction();
   }, [mixer]);

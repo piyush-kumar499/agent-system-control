@@ -187,7 +187,7 @@ function addNook(items, room, lounge) {
   addRealItem(items, `${id}:board`, 'whiteboard', cx, z0 + 0.13, { elev: 0.55, roomId: id, roomName: room.name });
 }
 
-export function buildRealWorld(mapping) {
+export function buildRealWorld(mapping, floorCount = 1) {
   const items = [];
   const walls = REAL_WALLS_RAW.map(([x0, x1, z0, z1]) => ({
     x0: x0 - REAL_CENTER[0],
@@ -319,6 +319,19 @@ export function buildRealWorld(mapping) {
   addRealItem(items, 'corridor:plant-d', 'plant_small', 11.0, -9.2, { roomId: 'L1-CORR', roomName: 'Corridor' });
   addRealItem(items, 'corridor:plant-e', 'plant_large', 15.2, -9.2, { roomId: 'L1-CORR', roomName: 'Corridor' });
 
+  const stairs = floorCount > 1 ? [{
+    id: 'real-stairs-up',
+    dir: 'up',
+    to: 2,
+    x: 1.6,
+    z: -3.1,
+    w: 1.7,
+    d: 1.1,
+    arrive: { x: 1.6, z: -1.9, heading: 0 },
+    visual: { x: 1.6, z: -4.2, w: 1.7, depth: 1.1, steps: 6 },
+  }] : [];
+  const stairBlocks = floorCount > 1 ? [{ x0: 0.75, x1: 2.45, z0: -4.9, z1: -3.65 }] : [];
+
   return {
     shell: 'real',
     floor: 1,
@@ -330,6 +343,8 @@ export function buildRealWorld(mapping) {
     items,
     seats,
     doors: doorsFromWalls(walls),
+    stairs,
+    stairBlocks,
     roomsInfo: OFFICE_LAYOUT.rooms.map((r) => ({
       x0: r.bounds.x0 - REAL_CENTER[0], x1: r.bounds.x1 - REAL_CENTER[0],
       z0: r.bounds.z0 - REAL_CENTER[2], z1: r.bounds.z1 - REAL_CENTER[2], name: r.name,
@@ -411,6 +426,44 @@ function wallBox(x0, x1, z0, z1, h = 2.8) {
   return { x0, x1, z0, z1, h };
 }
 
+/** Stair zone plus the solid stairwell body behind its trigger strip. */
+function stairZone(id, dir, to, x, z, w, d, arriveZ, heading, depth = 1.0) {
+  const front = z - d / 2;
+  return {
+    zone: {
+      id, dir, to, x, z, w, d,
+      arrive: { x, z: arriveZ, heading },
+      visual: { x, z: front - depth / 2, w, depth, steps: 6 },
+    },
+    block: { x0: x - w / 2, x1: x + w / 2, z0: front - depth, z1: front },
+  };
+}
+
+function procStairs(floorNo, floorCount, compact) {
+  const zones = [];
+  const blocks = [];
+  // Flights hug the corridor wall, so the corridor stays walkable and the
+  // landing spot in front of each trigger is clear of walls and stair bodies.
+  const push = (dir, to, x, z, w, d, arriveZ, heading, depth) => {
+    const s = stairZone(`p:${floorNo}:stairs-${dir}`, dir, to, x, z, w, d, arriveZ, heading, depth);
+    zones.push(s.zone);
+    blocks.push(s.block);
+  };
+  const heading = Math.PI / 2; // emerge facing along the corridor
+  if (compact) {
+    // Compact corridor runs z 3.76..5.76; the flight body sits against the
+    // room-facing wall (block z 3.76..4.16), trigger strip 4.16..4.86, landing 5.27.
+    if (floorNo < floorCount) push('up', floorNo + 1, 3.0, 4.51, 3.0, 0.7, 5.27, heading, 0.4);
+    if (floorNo > 1) push('down', floorNo - 1, -3.0, 4.51, 3.0, 0.7, 5.27, heading, 0.4);
+    return { zones, blocks };
+  }
+  // Wide floors: corridor runs z -1.38..1.38; the flight body sits against the
+  // -z corridor wall (block -1.38..-0.68), trigger strip -0.68..0.02, landing 0.45.
+  if (floorNo < floorCount) push('up', floorNo + 1, 4.6, -0.33, 3.2, 0.7, 0.45, heading, 0.7);
+  if (floorNo > 1) push('down', floorNo - 1, -4.6, -0.33, 3.2, 0.7, 0.45, heading, 0.7);
+  return { zones, blocks };
+}
+
 function doorSegmentsHorizontal(z0, z1, x0, x1, doorX, doorW) {
   const a = Math.max(x0, doorX - doorW / 2);
   const b = Math.min(x1, doorX + doorW / 2);
@@ -420,11 +473,12 @@ function doorSegmentsHorizontal(z0, z1, x0, x1, doorX, doorW) {
   return out;
 }
 
-export function buildProcWorld(floorData, floorNo) {
+export function buildProcWorld(floorData, floorNo, floorCount = 1) {
   const rooms = floorData?.rooms || [];
   const compactCount = rooms.length > 0 && rooms.length <= 3 ? rooms.length : 0;
   const compact = compactCount > 0;
   const baseY = (Math.max(1, floorNo) - 1) * FLOOR_H;
+  const { zones: stairs, blocks: stairBlocks } = procStairs(floorNo, floorCount, compact);
   const items = [];
   const walls = [];
   const partitions = [];
@@ -480,6 +534,8 @@ export function buildProcWorld(floorData, floorNo) {
       items,
       seats,
       doors,
+      stairs,
+      stairBlocks,
       roomsInfo,
       gate: { x: 0, z: frontZ1 + 1.6, heading: Math.PI },
       lift: { x: 0, z: corridorZ0 + 0.75, heading: 0 },
@@ -537,6 +593,8 @@ export function buildProcWorld(floorData, floorNo) {
     items,
     seats,
     doors,
+    stairs,
+    stairBlocks,
     roomsInfo,
     gate: { x: 0, z: halfD + 3.0, heading: Math.PI },
     lift: { x: 2.7, z: 0, heading: 0 },
@@ -650,12 +708,17 @@ export function doorBox(door, margin = 0.04) {
 
 export function buildWorlds({ shell, floors, mapping }) {
   const worlds = new Map();
+  const floorCount = Math.max(1, ...(floors || []).map((f) => Number(f?.number) || 0));
   if (shell === 'real' && mapping) {
-    worlds.set(1, buildRealWorld(mapping));
+    worlds.set(1, buildRealWorld(mapping, floorCount));
+    for (const f of floors || []) {
+      if (Number(f.number) === 1) continue;
+      worlds.set(Number(f.number), buildProcWorld(f, Number(f.number), floorCount));
+    }
     return worlds;
   }
   for (const f of floors || []) {
-    worlds.set(f.number, buildProcWorld(f, f.number));
+    worlds.set(Number(f.number), buildProcWorld(f, Number(f.number), floorCount));
   }
   return worlds;
 }
@@ -691,6 +754,7 @@ export function itemBox(item) {
 export function blockersFor(world, items) {
   const out = [];
   for (const w of world.walls) out.push(w);
+  for (const b of world.stairBlocks || []) out.push(b);
   for (const p of world.partitions || []) {
     out.push({
       x0: p.x - p.w / 2,
@@ -811,9 +875,11 @@ export function cameraSafe(world, target, desired) {
     const z = target.z + dz * t;
     let hit = false;
     for (const w of world.walls) {
-      if (x > w.x0 - 0.12 && x < w.x1 + 0.12 && z > w.z0 - 0.12 && z < w.z1 + 0.12) {
-        hit = true;
-        break;
+      if (x > w.x0 - 0.12 && x < w.x1 + 0.12 && z > w.z0 - 0.12 && z < w.z1 + 0.12) { hit = true; break; }
+    }
+    if (!hit) {
+      for (const b of world.stairBlocks || []) {
+        if (x > b.x0 - 0.12 && x < b.x1 + 0.12 && z > b.z0 - 0.12 && z < b.z1 + 0.12) { hit = true; break; }
       }
     }
     if (hit) {

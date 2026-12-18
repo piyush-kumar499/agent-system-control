@@ -32,12 +32,13 @@ export default function Possession({
   floors, agents, reducedMotion, initialId, initialFloor, modalOpen, onOpenAgent, onExit,
 }) {
   const safeFloors = floors?.length ? floors : [{ number: 1, rooms: [] }];
+  const serverFloors = safeFloors.filter((f) => !f.synthetic);
 
   const mapping = useMemo(
-    () => (safeFloors.length === 1 && agents.length <= 25
-      ? mapRealRooms(OFFICE_LAYOUT_SAFE, safeFloors[0]?.rooms || [])
+    () => (serverFloors.length === 1 && agents.length <= 25
+      ? mapRealRooms(OFFICE_LAYOUT_SAFE, serverFloors[0]?.rooms || [])
       : null),
-    [safeFloors, agents.length],
+    [serverFloors, agents.length],
   );
   const shell = mapping ? 'real' : 'proc';
   const worlds = useMemo(
@@ -143,6 +144,18 @@ export default function Possession({
     return s;
   }, [world, activeId, parkedIds]);
 
+  const minimapPois = useMemo(() => {
+    const out = [];
+    for (const [id, p] of Object.entries(parked)) {
+      if (id === activeId || p?.floor !== world.floor) continue;
+      out.push({ id, x: p.x, z: p.z, isGuide: id === 'guide' });
+    }
+    if (activeId !== 'guide' && guidePose.floor === world.floor) {
+      out.push({ id: 'guide', x: guidePose.x, z: guidePose.z, isGuide: true });
+    }
+    return out;
+  }, [parked, activeId, world, guidePose]);
+
   const characters = useMemo(() => {
     const list = [{ id: 'guide', name: 'Office Guide', sub: 'Front gate host · non-agent', isGuide: true }];
     for (const a of agents) {
@@ -237,6 +250,7 @@ export default function Possession({
     const target = startFor(id, { worlds, parked: nextParked, blockersByFloor: blockersMap, guide: true });
     setParked(nextParked);
     persistParkedStore(shell, nextParked);
+    if (climbTimer.current) { window.clearTimeout(climbTimer.current); climbTimer.current = null; }
     inputRef.current.keys.clear();
     inputRef.current.joy = { x: 0, y: 0 };
     inputRef.current.look.dx = 0;
@@ -258,6 +272,7 @@ export default function Possession({
     const nextParked = { ...parked };
     if (validIds.has(activeId)) nextParked[activeId] = pose;
     persistParkedStore(shell, nextParked);
+    if (climbTimer.current) { window.clearTimeout(climbTimer.current); climbTimer.current = null; }
     inputRef.current.keys.clear();
     inputRef.current.joy = { x: 0, y: 0 };
     onExit?.({ floor: pose.floor, id: activeId });
@@ -281,16 +296,17 @@ export default function Possession({
 
   const returnGuideToGate = useCallback(() => {
     if (activeId !== 'guide') return;
-    const w = worlds.get(floor) || world;
+    const gateWorld = worlds.get(1) || world;
     inputRef.current.keys.clear();
     inputRef.current.joy = { x: 0, y: 0 };
     spawnKeyRef.current += 1;
-    setSpawn({ key: spawnKeyRef.current, x: w.gate.x, z: w.gate.z, heading: w.gate.heading });
+    setFloor(gateWorld.floor);
+    setSpawn({ key: spawnKeyRef.current, x: gateWorld.gate.x, z: gateWorld.gate.z, heading: gateWorld.gate.heading });
     setStatus((prev) => ({ ...prev, seated: false, itemId: null, loc: '' }));
     setArrange(false);
     setSelectedId(null);
     showHint('Guide returned to the gate');
-  }, [activeId, floor, worlds, world, showHint]);
+  }, [activeId, worlds, world, showHint]);
 
   const commitItem = useCallback((id, pose) => {
     setLayoutStore((prev) => {
@@ -312,6 +328,31 @@ export default function Possession({
     setSelectedId(null);
     showHint('Layout reset to default');
   }, [shell, floor, showHint]);
+
+  const climbTimer = useRef(null);
+  const handleStairs = useCallback((zone) => {
+    const to = zone?.to;
+    if (!Number.isFinite(to) || to === floor || !worlds.has(to)) return;
+    inputRef.current.keys.clear();
+    inputRef.current.joy = { x: 0, y: 0 };
+    setStatus((prev) => ({ ...prev, seated: false, itemId: null }));
+    showHint(`Climbing stairs to Floor ${to}…`);
+    if (climbTimer.current) window.clearTimeout(climbTimer.current);
+    climbTimer.current = window.setTimeout(() => {
+      climbTimer.current = null;
+      const w = worlds.get(to);
+      const back = (w.stairs || []).find((s) => s.to === floor);
+      const spot = back?.arrive || { x: w.lift.x, z: w.lift.z };
+      spawnKeyRef.current += 1;
+      setFloor(to);
+      setSpawn({ key: spawnKeyRef.current, x: spot.x, z: spot.z, heading: spot.heading ?? 0 });
+      setStatus((prev) => ({ ...prev, seated: false, itemId: null, loc: '' }));
+      setSelectedId(null);
+      setHover(null);
+      setArrange(false);
+      setControlsOpen(false);
+    }, 620);
+  }, [floor, worlds, showHint]);
 
   const handleSelfClick = useCallback(() => setControlsOpen(true), []);
 
@@ -348,6 +389,7 @@ export default function Possession({
       if (hintTimer.current) clearTimeout(hintTimer.current);
       inputRef.current.keys.clear();
       inputRef.current.joy = { x: 0, y: 0 };
+      if (climbTimer.current) { window.clearTimeout(climbTimer.current); climbTimer.current = null; }
       if (document.fullscreenElement && document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
       }
@@ -489,6 +531,7 @@ export default function Possession({
           onHint={showHint}
           onHover={setHover}
           occupiedChairs={occupiedChairs}
+          onStairs={handleStairs}
         />
       </div>
       <PossessionHud
@@ -512,6 +555,8 @@ export default function Possession({
         fullscreen={fullscreen}
         inputRef={inputRef}
         onCycleCam={cycleCam}
+        world={world}
+        pois={minimapPois}
         onSit={() => queue('sit')}
         onInteract={() => queue('interact')}
         onToggleArrange={toggleArrange}

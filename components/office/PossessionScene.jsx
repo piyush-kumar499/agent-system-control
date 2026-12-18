@@ -8,7 +8,7 @@ import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Environment, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
-import { Grounds, PM, PartitionPanel } from './Office3D';
+import { Grounds, PM, PartitionPanel, BrandBoard, SpriteLabel } from './Office3D';
 import {
   AmbientSeatGlb, ParkedGlb, ParkedProc, ProcControlledActor, RealControlledActor,
 } from './possessionActors';
@@ -42,6 +42,8 @@ function RealShell() {
         mats.set(node.material, mat);
       }
       node.material = mats.get(node.material);
+      // Glass stays click-through so characters inside rooms can be picked.
+      if (node.material.transparent) node.raycast = () => null;
       node.castShadow = true;
       node.receiveShadow = true;
     });
@@ -147,7 +149,7 @@ function Door({ door, index, rt }) {
       ref={ref}
       position={door.axis === 'x' ? [side * half / 2, 0, 0] : [0, 0, side * half / 2]}
     >
-      <mesh position={[0, ph / 2, 0]} castShadow>
+      <mesh position={[0, ph / 2, 0]} castShadow raycast={() => null}>
         <boxGeometry args={door.axis === 'x' ? [pw, ph, 0.055] : [0.055, ph, pw]} />
         <meshStandardMaterial color="#9cc6e3" transparent opacity={0.3} roughness={0.12} metalness={0.45} depthWrite={false} />
       </mesh>
@@ -192,14 +194,84 @@ function PickWrap({ id, onPick, children }) {
   );
 }
 
+/* ── Stairwell (visual steps + direction label) ─────────────────────────── */
+
+function StairMesh({ zone }) {
+  const { x, z, w, visual } = zone;
+  const depth = visual?.depth || 1;
+  const steps = visual?.steps || 6;
+  const front = z - (zone.d || 1.4) / 2;
+  const run = depth / steps;
+  const rise = 0.3;
+  return (
+    <group>
+      {Array.from({ length: steps }).map((_, i) => (
+        <mesh
+          key={i}
+          position={[x, ((i + 1) * rise) / 2, front - run * (i + 0.5)]}
+          castShadow
+          receiveShadow
+        >
+          <boxGeometry args={[w, (i + 1) * rise, run + 0.02]} />
+          <meshStandardMaterial color={i % 2 ? '#7d8798' : '#8b95a7'} roughness={0.7} />
+        </mesh>
+      ))}
+      <mesh position={[x - w / 2 - 0.05, steps * rise * 0.5, front - depth / 2]} castShadow>
+        <boxGeometry args={[0.08, steps * rise, depth]} />
+        <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.35} />
+      </mesh>
+      <mesh position={[x + w / 2 + 0.05, steps * rise * 0.5, front - depth / 2]} castShadow>
+        <boxGeometry args={[0.08, steps * rise, depth]} />
+        <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.35} />
+      </mesh>
+      <mesh position={[x, steps * rise + 0.03, front - depth / 2]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[w * 0.6, depth * 0.5]} />
+        <meshBasicMaterial color={zone.dir === 'up' ? '#fbbf24' : '#a78bfa'} transparent opacity={0.75} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
+function StairsLayer({ world }) {
+  const stairs = world.stairs || [];
+  if (!stairs.length) return null;
+  return (
+    <group>
+      {stairs.map((s) => (
+        <group key={s.id}>
+          <StairMesh zone={s} />
+          <SpriteLabel
+            title={s.dir === 'up' ? 'Stairs up' : 'Stairs down'}
+            subtitle={`Floor ${s.to}`}
+            accent="#fbbf24"
+            position={[s.x, 3.05, s.z - (s.d || 1.4) / 2 - 0.55]}
+            width={1.25}
+          />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function BrandForWorld({ world }) {
+  if (world.floor !== 1) return null;
+  return world.shell === 'real' ? (
+    <BrandBoard position={[0, 4.9, 11.82]} width={7.4} height={3.7} />
+  ) : (
+    <BrandBoard position={[0, 4.95, (world.slab?.z1 ?? 12.3) - 0.22]} width={7.8} height={3.9} />
+  );
+}
+
 /* ── Scene contents ───────────────────────────────────────────────────── */
 
 function SceneContents({
-  shell, floor, world, items, blockers, agents, activeChar, spawn, inputRef, rt, poseRef,
+  floor, world, items, blockers, agents, activeChar, spawn, inputRef, rt, poseRef,
   camMode, arrange, selectedId, parkedHere, parkedIds, guidePose, reducedMotion, switchMode,
   onPickCharacter, onSelfClick, onCommitItem, onSelectItem, onStatus, onHint, onHover, occupiedChairs,
+  onStairs,
 }) {
   const baseY = world.baseY || 0;
+  const worldShell = world.shell || 'proc';
   const itemsMap = useMemo(() => new Map(items.map((it) => [it.id, it])), [items]);
   const agentsById = useMemo(() => new Map((agents || []).map((a) => [a.agentId, a])), [agents]);
   const ambientExclude = useMemo(() => {
@@ -208,8 +280,8 @@ function SceneContents({
     return s;
   }, [parkedIds, activeChar]);
   const roamers = useMemo(
-    () => (shell === 'proc' ? buildRoamerPaths(world, world.seats, ambientExclude) : []),
-    [shell, world, ambientExclude],
+    () => (worldShell === 'proc' ? buildRoamerPaths(world, world.seats, ambientExclude) : []),
+    [worldShell, world, ambientExclude],
   );
   const crowdExclude = useMemo(() => {
     const s = new Set(ambientExclude);
@@ -223,10 +295,11 @@ function SceneContents({
   }, []);
 
   const showGuide = activeChar?.id !== 'guide' && guidePose && guidePose.floor === floor;
+  const pick = arrange ? null : onPickCharacter;
 
   return (
     <>
-      {shell === 'real' ? (
+      {worldShell === 'real' ? (
         <>
           <Grounds />
           <RealShell />
@@ -237,7 +310,7 @@ function SceneContents({
       )}
 
       <group position={[0, baseY, 0]}>
-        {shell === 'proc' ? <ProcFloorShell world={world} /> : null}
+        {worldShell === 'proc' ? <ProcFloorShell world={world} /> : null}
         <Doors doors={world.doors || []} rt={rt} />
         <ItemsLayer
           world={world}
@@ -249,12 +322,14 @@ function SceneContents({
           onCommit={onCommitItem}
           onHover={onHover}
         />
+        <StairsLayer world={world} />
+        <BrandForWorld world={world} />
       </group>
 
       {/* Other characters parked on this floor (and the guide at its gate). */}
       {parkedHere.map((entry) => (
-        <PickWrap key={entry.id} id={entry.id} onPick={switchMode ? onPickCharacter : null}>
-          {shell === 'real' ? (
+        <PickWrap key={entry.id} id={entry.id} onPick={pick}>
+          {worldShell === 'real' ? (
             <ParkedGlb id={entry.id} pose={entry.pose} baseY={baseY} char={entry.char} reducedMotion={reducedMotion} />
           ) : (
             <ParkedProc id={entry.id} pose={entry.pose} baseY={baseY} char={entry.char} />
@@ -262,8 +337,8 @@ function SceneContents({
         </PickWrap>
       ))}
       {showGuide ? (
-        <PickWrap id="guide" onPick={switchMode ? onPickCharacter : null}>
-          {shell === 'real' ? (
+        <PickWrap id="guide" onPick={pick}>
+          {worldShell === 'real' ? (
             <ParkedGlb
               id="guide"
               pose={guidePose}
@@ -283,7 +358,7 @@ function SceneContents({
       ) : null}
 
       {/* Ambient office population. */}
-      {shell === 'real' ? (
+      {worldShell === 'real' ? (
         world.seats.map((seat) => {
           if (ambientExclude.has(seat.agentId)) return null;
           const agent = agentsById.get(seat.agentId);
@@ -295,7 +370,7 @@ function SceneContents({
               seat={seat}
               baseY={baseY}
               reducedMotion={reducedMotion}
-              onPick={switchMode ? onPickCharacter : null}
+              onPick={pick}
             />
           );
         })
@@ -305,22 +380,24 @@ function SceneContents({
             seats={world.seats}
             baseY={baseY}
             excludeIds={crowdExclude}
-            switchMode={switchMode}
+            switchMode={!arrange}
             onPick={onPickCharacter}
           />
           <ProcRoamers
             paths={roamers}
             baseY={baseY}
             reducedMotion={reducedMotion}
-            switchMode={switchMode}
+            switchMode={!arrange}
             onPick={onPickCharacter}
           />
         </>
       )}
 
-      {/* The character being controlled. */}
-      {shell === 'real' ? (
+      {/* The character being controlled (remounted per character so the new
+          model's animation clips always start cleanly). */}
+      {worldShell === 'real' ? (
         <RealControlledActor
+          key={`real-${activeChar?.id || 'none'}`}
           rt={rt}
           baseY={baseY}
           camMode={camMode}
@@ -331,6 +408,7 @@ function SceneContents({
         />
       ) : (
         <ProcControlledActor
+          key={`proc-${activeChar?.id || 'none'}`}
           rt={rt}
           baseY={baseY}
           camMode={camMode}
@@ -357,6 +435,7 @@ function SceneContents({
         onHint={onHint}
         poseRef={poseRef}
         occupiedChairs={occupiedChairs}
+        onStairs={onStairs}
       />
     </>
   );
