@@ -52,26 +52,30 @@ function RealShell() {
   return <primitive object={root} position={[-REAL_CENTER[0], 0, -REAL_CENTER[2]]} />;
 }
 
-/* ── Premium main entrance ───────────────────────────────────────────────
- * The GLB ships its own door leaves but no frame detail, and they read as a
- * blank slab up close. This builds the real portal instead: bronze jambs and
- * transom, two full-height glazed leaves, pull handles, a canopy, a signed
- * head band and a dark threshold runner. Frames stay raycast-disabled so
- * characters inside remain clickable through the glass.
+/* ── Main entrance glazing ───────────────────────────────────────────────
+ * The GLB ships no leaves for the entrance opening, so this adds the two
+ * glazed door leaves with their stiles, bottom rails, pull handles and a stone
+ * threshold. No jambs, transom or header band: the building's own opening
+ * already provides the frame, and a second one read as a heavy slab up close.
+ * Leaves stay raycast-disabled so characters inside stay clickable.
  */
 const ENT = {
   bronze: { color: '#8a6a3f', roughness: 0.34, metalness: 0.78 },
   bronzeDark: { color: '#5d4526', roughness: 0.42, metalness: 0.7 },
-  glass: { color: '#b9d9ef', roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.26, depthWrite: false },
+  glass: { color: '#cfe3f2', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false },
   stone: { color: '#cfc8bb', roughness: 0.86, metalness: 0.04 },
   runner: { color: '#2f3a4d', roughness: 0.7, metalness: 0.12 },
-  sign: { color: '#f6efe2', roughness: 0.6, emissive: '#f4c47a', emissiveIntensity: 0.22 },
 };
 
-function EntrancePortal({ x, z, rotY = 0, width = 3.4, height = 2.9, canopy = true, leaves = true }) {
-  const jamb = 0.17;
-  const leafW = (width - jamb * 2) / 2 - 0.03;
-  const canW = width + 1.5;
+function EntrancePortal({ x, z, rotY = 0, width = 3.4, height = 2.9, leaves = true }) {
+  // The door leaves fill the opening exactly; the building supplies the frame.
+  const leafW = width / 2 - 0.02;
+  // All leaf detail scales off the opening height so the doors fit any frame.
+  const glassH = height - 0.42;
+  const glassY = 0.28 + glassH / 2;
+  const topRailY = height - 0.075;
+  const handleY = 0.28 + glassH * 0.52;
+  const handleH = Math.min(0.95, glassH * 0.86);
   return (
     <group position={[x, 0, z]} rotation={[0, rotY, 0]}>
       <mesh position={[0, -0.035, 0.42]} receiveShadow raycast={() => null}>
@@ -82,37 +86,17 @@ function EntrancePortal({ x, z, rotY = 0, width = 3.4, height = 2.9, canopy = tr
         <boxGeometry args={[width, 0.03, 0.5]} />
         <meshStandardMaterial {...ENT.stone} />
       </mesh>
-      {[-1, 1].map((side) => (
-        <group key={side}>
-          <mesh position={[side * (width / 2 - jamb / 2), (height - 0.34) / 2 + 0.18, 0]} castShadow raycast={() => null}>
-            <boxGeometry args={[jamb, height - 0.34, 0.34]} />
-            <meshStandardMaterial {...ENT.bronze} />
-          </mesh>
-          <mesh position={[side * (width / 2 - jamb - 0.1), 1.45, 0.04]} castShadow raycast={() => null}>
-            <boxGeometry args={[0.09, height - 0.62, 0.2]} />
-            <meshStandardMaterial {...ENT.glass} />
-          </mesh>
-        </group>
-      ))}
-      <mesh position={[0, height - 0.16, 0]} castShadow raycast={() => null}>
-        <boxGeometry args={[width, 0.32, 0.36]} />
-        <meshStandardMaterial {...ENT.bronze} />
-      </mesh>
-      <mesh position={[0, height - 0.52, 0.02]} castShadow raycast={() => null}>
-        <boxGeometry args={[width - jamb * 2, 0.09, 0.24]} />
-        <meshStandardMaterial {...ENT.bronzeDark} />
-      </mesh>
       {leaves ? [0, 1].map((i) => {
         const cx = (i === 0 ? -1 : 1) * (leafW / 2 + 0.035);
         return (
           <group key={i} position={[cx, 0, 0.02]}>
-            <mesh position={[0, 1.16, 0]} raycast={() => null}>
-              <boxGeometry args={[leafW, height - 0.62, 0.05]} />
+            <mesh position={[0, glassY, 0]} raycast={() => null}>
+              <boxGeometry args={[leafW, glassH, 0.05]} />
               <meshStandardMaterial {...ENT.glass} />
             </mesh>
             {[-1, 1].map((s) => (
-              <mesh key={s} position={[s * (leafW / 2 - 0.035), 1.16, 0.01]} castShadow raycast={() => null}>
-                <boxGeometry args={[0.07, height - 0.6, 0.11]} />
+              <mesh key={s} position={[s * (leafW / 2 - 0.035), glassY, 0.01]} castShadow raycast={() => null}>
+                <boxGeometry args={[0.07, height - 0.4, 0.11]} />
                 <meshStandardMaterial {...ENT.bronzeDark} />
               </mesh>
             ))}
@@ -120,16 +104,16 @@ function EntrancePortal({ x, z, rotY = 0, width = 3.4, height = 2.9, canopy = tr
               <boxGeometry args={[leafW, 0.3, 0.11]} />
               <meshStandardMaterial {...ENT.bronzeDark} />
             </mesh>
-            <mesh position={[0, height - 0.34, 0.01]} castShadow raycast={() => null}>
+            <mesh position={[0, topRailY, 0.01]} castShadow raycast={() => null}>
               <boxGeometry args={[leafW, 0.07, 0.11]} />
               <meshStandardMaterial {...ENT.bronzeDark} />
             </mesh>
             {/* vertical pull handle, on the meeting stile */}
-            <mesh position={[i === 0 ? leafW / 2 - 0.14 : -leafW / 2 + 0.14, 1.05, 0.13]} castShadow raycast={() => null}>
-              <cylinderGeometry args={[0.028, 0.028, 0.95, 12]} />
+            <mesh position={[i === 0 ? leafW / 2 - 0.14 : -leafW / 2 + 0.14, handleY, 0.13]} castShadow raycast={() => null}>
+              <cylinderGeometry args={[0.028, 0.028, handleH, 12]} />
               <meshStandardMaterial color="#c9a15e" roughness={0.3} metalness={0.85} />
             </mesh>
-            {[0.62, 1.48].map((hy) => (
+            {[handleY - handleH / 2 + 0.08, handleY + handleH / 2 - 0.08].map((hy) => (
               <mesh key={hy} position={[i === 0 ? leafW / 2 - 0.1 : -leafW / 2 + 0.1, hy, 0.07]} raycast={() => null}>
                 <boxGeometry args={[0.11, 0.035, 0.09]} />
                 <meshStandardMaterial {...ENT.bronze} />
@@ -138,30 +122,8 @@ function EntrancePortal({ x, z, rotY = 0, width = 3.4, height = 2.9, canopy = tr
           </group>
         );
       }) : null}
-      {canopy ? (
-        <group>
-          <mesh position={[0, height + 0.08, 0.86]} castShadow raycast={() => null}>
-            <boxGeometry args={[canW, 0.16, 1.9]} />
-            <meshStandardMaterial {...ENT.stone} />
-          </mesh>
-          <mesh position={[0, height - 0.02, 1.78]} castShadow raycast={() => null}>
-            <boxGeometry args={[canW, 0.1, 0.12]} />
-            <meshStandardMaterial {...ENT.bronze} />
-          </mesh>
-          {[-1, 1].map((s) => (
-            <mesh key={s} position={[s * (canW / 2 - 0.22), height - 0.5, 1.7]} raycast={() => null}>
-              <cylinderGeometry args={[0.02, 0.02, 0.96, 8]} />
-              <meshStandardMaterial {...ENT.bronzeDark} />
-            </mesh>
-          ))}
-          <mesh position={[0, height + 0.42, 0.2]} raycast={() => null}>
-            <boxGeometry args={[canW * 0.62, 0.42, 0.16]} />
-            <meshStandardMaterial {...ENT.sign} />
-          </mesh>
-        </group>
-      ) : null}
       {[-1, 1].map((s) => (
-        <mesh key={`lamp${s}`} position={[s * (width / 2 + 0.42), 2.5, 0.16]} raycast={() => null}>
+        <mesh key={`lamp${s}`} position={[s * (width / 2 + 0.42), Math.min(2.5, height + 0.3), 0.16]} raycast={() => null}>
           <boxGeometry args={[0.1, 0.34, 0.12]} />
           <meshStandardMaterial color="#ffe6b8" emissive="#ffcf87" emissiveIntensity={0.9} />
         </mesh>
@@ -296,18 +258,6 @@ function Doors({ doors, rt }) {
   return (
     <group>
       {doors.map((d, i) => <Door key={i} door={d} index={i} rt={rt} />)}
-      {/* The procedural floors draw their leaves without a frame; give the main
-          entrance a proper portal so it never reads as a blank slab. */}
-      {doors.map((d, i) => (d.exterior ? (
-        <EntrancePortal
-          key={`ent${i}`}
-          x={d.x}
-          z={d.z + 0.06}
-          width={d.w + 0.75}
-          height={(d.h || 2.2) + 0.72}
-          canopy={false}
-        />
-      ) : null))}
     </group>
   );
 }
@@ -499,7 +449,9 @@ function SceneContents({
           <Grounds />
           <RealShell />
           <GateApron />
-          <EntrancePortal x={-1.5} z={0.13 - REAL_CENTER[2] + 0.05} width={2.3} height={2.94} />
+          {/* Glazing sized to the building's own 2.0 × 2.09 m entrance opening,
+              so the leaves sit inside the frame instead of above it. */}
+          <EntrancePortal x={-1.5} z={0.13 - REAL_CENTER[2] + 0.05} width={2.0} height={2.1} />
         </>
       ) : (
         <ProcGround baseY={baseY} />

@@ -1805,7 +1805,7 @@ export function Grounds() {
         <boxGeometry args={[26, 0.08, 13]} />
         <meshStandardMaterial color="#17223a" roughness={0.92} />
       </mesh>
-      <mesh position={[0.5, -0.225, 17.5]}>
+      <mesh position={[0.5, -0.225, 17.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[4.8, 17]} />
         <meshStandardMaterial color="#243453" roughness={0.85} />
       </mesh>
