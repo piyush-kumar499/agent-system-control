@@ -10,6 +10,7 @@ import { STATE_LABELS } from '@/lib/office';
 import { mapRealRooms } from './Office3D';
 import PossessionHud from './PossessionHud';
 import PossessionScene from './PossessionScene';
+import { buildRoamerPaths } from './possessionCrowd';
 import { computeBlockersByFloor, computeBoot } from './possessionBoot';
 import {
   applyOverrides, blockersFor, buildWorlds, findFreeNear, persistLayoutStore, persistParkedStore,
@@ -85,6 +86,8 @@ export default function Possession({
   const poseRef = useRef({
     x: boot.spawn.x, z: boot.spawn.z, floor: boot.floor, heading: boot.spawn.heading, seatedItemId: null,
   });
+  // Live positions of proc roamers (written each frame; read by the minimap).
+  const liveRef = useRef(new Map());
   const inputRef = useRef({
     keys: new Set(), joy: { x: 0, y: 0 }, look: { dx: 0, dy: 0 }, cmd: { sit: 0, interact: 0 },
   });
@@ -143,6 +146,32 @@ export default function Possession({
     }
     return s;
   }, [world, activeId, parkedIds]);
+
+  const ambientExclude = useMemo(() => {
+    const s = new Set(parkedIds);
+    if (activeId && activeId !== 'guide') s.add(activeId);
+    return s;
+  }, [parkedIds, activeId]);
+
+  const roamers = useMemo(
+    () => (shell === 'proc' ? buildRoamerPaths(world, world.seats, ambientExclude) : []),
+    [shell, world, ambientExclude],
+  );
+
+  const ambientSeats = useMemo(() => {
+    if (shell !== 'proc') return [];
+    const skip = new Set(ambientExclude);
+    for (const r of roamers) skip.add(r.id);
+    const seen = new Set();
+    const out = [];
+    for (const seat of world.seats || []) {
+      const id = seat.agentId;
+      if (!id || skip.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, x: seat.x, z: seat.z });
+    }
+    return out;
+  }, [shell, world, ambientExclude, roamers]);
 
   const minimapPois = useMemo(() => {
     const out = [];
@@ -224,6 +253,11 @@ export default function Possession({
       return !v;
     });
     setControlsOpen(false);
+    setSwitchOpen(false);
+  }, []);
+
+  const toggleControls = useCallback(() => {
+    setControlsOpen((v) => !v);
     setSwitchOpen(false);
   }, []);
 
@@ -354,7 +388,7 @@ export default function Possession({
     }, 620);
   }, [floor, worlds, showHint]);
 
-  const handleSelfClick = useCallback(() => setControlsOpen(true), []);
+  const handleSelfClick = useCallback(() => { setSwitchOpen(false); setControlsOpen(true); }, []);
 
   const toggleFullscreen = useCallback(() => {
     const el = rootRef.current;
@@ -504,6 +538,7 @@ export default function Possession({
       data-possessing={activeId}
     >
       <div className="possession-stage" onPointerDown={onStagePointerDown}>
+        <div className="possession-veil" key={`veil-${world.floor}-${activeId}`} aria-hidden="true" />
         <PossessionScene
           shell={shell}
           floor={world.floor}
@@ -532,6 +567,8 @@ export default function Possession({
           onHover={setHover}
           occupiedChairs={occupiedChairs}
           onStairs={handleStairs}
+          roamers={roamers}
+          liveRef={liveRef}
         />
       </div>
       <PossessionHud
@@ -543,7 +580,7 @@ export default function Possession({
         arrange={arrange}
         selectedLabel={selectedItem?.label || null}
         controlsOpen={controlsOpen}
-        toggleControls={() => setControlsOpen((v) => !v)}
+        toggleControls={toggleControls}
         switchOpen={switchOpen}
         toggleSwitch={toggleSwitch}
         closeSwitch={closeSwitch}
@@ -557,6 +594,11 @@ export default function Possession({
         onCycleCam={cycleCam}
         world={world}
         pois={minimapPois}
+        poseRef={poseRef}
+        liveRef={liveRef}
+        roamers={roamers}
+        ambientSeats={ambientSeats}
+        reducedMotion={reducedMotion}
         onSit={() => queue('sit')}
         onInteract={() => queue('interact')}
         onToggleArrange={toggleArrange}

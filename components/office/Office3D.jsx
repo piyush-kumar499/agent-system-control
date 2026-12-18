@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { STATE_COLORS, STATE_LABELS } from '@/lib/office';
 import OFFICE_LAYOUT from '../../public/office-assets/layout.json';
-import { GLB_FOR_KIND, buildProcWorld } from './possessionWorld';
+import { GLB_FOR_KIND, COMPACT_FRONT_Z0, COMPACT_FRONT_Z1, buildProcWorld } from './possessionWorld';
 
 const ASSETS = '/office-assets';
 const AVATARS = ['ch-architect', 'ch-designer', 'ch-qa', 'ch-ceo'];
@@ -31,6 +31,9 @@ const DOOR_W = 1.15;
 const FLOOR_PALETTE = ['#c9bda6', '#bcc4c0', '#c8bfae', '#c3c4cf', '#c9c0b2', '#cfc5b6'];
 
 const NO_RAYCAST = () => null;
+// Shared facade opacity (0 = hidden/zoomed in, 1 = opaque wide view). Interior
+// labels hide while the shell is opaque so they never float above the roof.
+const FACADE_VIS = { k: 0 };
 
 function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
 function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2; }
@@ -141,7 +144,7 @@ function useLabelTexture({ title, subtitle, accent, dot }) {
 
 export function SpriteLabel({
   title, subtitle, accent = '#7c6cf6', dot = false, position, width = 2.4, heightRatio = 0.34375,
-  visible = true, hideWithin = 0, minScreenDist = 0,
+  visible = true, hideWithin = 0, minScreenDist = 0, interior = false,
 }) {
   const tex = useLabelTexture({ title, subtitle, accent, dot });
   const ref = useRef(null);
@@ -149,16 +152,20 @@ export function SpriteLabel({
   const worldPos = useMemo(() => new THREE.Vector3(), []);
   useFrame(() => {
     const sprite = ref.current;
-    if (!sprite || (!hideWithin && !minScreenDist)) return;
-    sprite.getWorldPosition(worldPos);
-    const dist = camera.position.distanceTo(worldPos);
-    if (hideWithin) sprite.visible = dist > hideWithin;
-    if (minScreenDist) {
-      // Keep close-up name plates a readable, bounded size instead of letting
-      // them swallow the screen when the camera is pushed in by a tight room.
-      const k = dist < minScreenDist ? Math.max(0.32, dist / minScreenDist) : 1;
-      sprite.scale.set(width * k, width * heightRatio * k, 1);
+    if (!sprite) return;
+    let show = !interior || FACADE_VIS.k < 0.55;
+    if (hideWithin || minScreenDist) {
+      sprite.getWorldPosition(worldPos);
+      const dist = camera.position.distanceTo(worldPos);
+      if (hideWithin && dist <= hideWithin) show = false;
+      if (minScreenDist) {
+        // Keep close-up name plates a readable, bounded size instead of letting
+        // them swallow the screen when the camera is pushed in by a tight room.
+        const k = dist < minScreenDist ? Math.max(0.32, dist / minScreenDist) : 1;
+        sprite.scale.set(width * k, width * heightRatio * k, 1);
+      }
     }
+    sprite.visible = show;
   });
   if (!visible) return null;
   return (
@@ -593,6 +600,7 @@ function AgentAvatar({
         position={[0, 2.32, 0]}
         width={labelWidth}
         visible={showLabel}
+        interior
       />
     </group>
   );
@@ -888,7 +896,7 @@ function RealDecor({ layout, usedIds, handlers, onCabin, onBrain, pending, view 
               <sphereGeometry args={[0.75, 12, 12]} />
               <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
             </mesh>
-            <SpriteLabel title="Shared Brain" subtitle="Work assignment" accent="#818cf8" position={[0, 1.2, 0]} width={2.3} visible={showFeatureLabels} />
+            <SpriteLabel title="Shared Brain" subtitle="Work assignment" accent="#818cf8" position={[0, 1.2, 0]} width={2.3} visible={showFeatureLabels} interior />
           </group>
           <group
             position={C(18.1, -5.4)}
@@ -908,7 +916,7 @@ function RealDecor({ layout, usedIds, handlers, onCabin, onBrain, pending, view 
               <boxGeometry args={[2.4, 2.4, 1.6]} />
               <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
             </mesh>
-            <SpriteLabel title="Command cabin" subtitle={pending > 0 ? `${pending} awaiting approval` : 'Approvals'} accent="#f472b6" position={[0, 2.1, 0]} width={2.4} visible={showFeatureLabels} />
+            <SpriteLabel title="Command cabin" subtitle={pending > 0 ? `${pending} awaiting approval` : 'Approvals'} accent="#f472b6" position={[0, 2.1, 0]} width={2.4} visible={showFeatureLabels} interior />
           </group>
         </group>
       )}
@@ -1074,6 +1082,7 @@ function RealRoom({
         position={[cx, 3.35, cz]}
         width={clamp(w * 0.62, 2.8, 4.4)}
         visible={view === 'floor'}
+        interior
       />
     </group>
   );
@@ -1130,6 +1139,7 @@ function PhysicalRooms({ layout, usedIds, selectedId, handlers, onRoom, view }) 
               position={[cx, 3.35, cz]}
               width={clamp(w * 0.62, 2.8, 4.4)}
               visible={view === 'floor' && room.id !== 'L1-LOBBY'}
+              interior
             />
           </group>
         );
@@ -1258,6 +1268,14 @@ function computePreset(mode, view, floor, floorCount, roomBounds, compactCount =
   if (compactCount > 0) {
     const slabW = compactCount * RW + (compactCount - 1) * 0.16 + 0.56;
     const k = clamp(slabW / (PROC_W + 0.56), 0.66, 1);
+    if (floor >= 2) {
+      // Upper compact floors are open-plan and extend into the glazed studio
+      // wing (same overall depth as the full non-compact floor).
+      return {
+        target: [0, baseY + 0.4, 3.6],
+        position: [0, baseY + 20.4, 25.6],
+      };
+    }
     // Leave the entrance corridor and Office Guide in frame.
     return {
       target: [0, baseY + 0.4, 1.8],
@@ -1531,6 +1549,7 @@ export const PM = {
   roofUnit: new THREE.MeshStandardMaterial({ color: '#6e7684', roughness: 0.7, metalness: 0.25 }),
   antenna: new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.4, metalness: 0.6 }),
   beacon: new THREE.MeshStandardMaterial({ color: '#f87171', emissive: '#ef4444', emissiveIntensity: 1.6 }),
+  rug: new THREE.MeshStandardMaterial({ color: '#6f5f72', roughness: 0.95 }),
 };
 
 const ACCENT_MATS = Object.fromEntries(
@@ -1539,6 +1558,217 @@ const ACCENT_MATS = Object.fromEntries(
     new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.85, roughness: 0.4 }),
   ]),
 );
+
+/* ── Condominium exterior facade ──────────────────────────────────────────
+ * Procedural, instanced shell shown at default/company distance. It hides the
+ * interior from above with a roof slab, then fades out as the camera zooms in
+ * so the rooms are revealed. Every mesh opts out of raycasting so clicks keep
+ * reaching the interior characters.
+ */
+const FACADE_MATS = (() => {
+  const mk = (color, opts = {}) => {
+    const { base = 1, ...rest } = opts;
+    const m = new THREE.MeshStandardMaterial({
+      color, roughness: 0.84, metalness: 0.06, transparent: true, opacity: base, ...rest,
+    });
+    m.userData.baseOpacity = base;
+    return m;
+  };
+  return {
+    concrete: mk('#d8d2c6', { roughness: 0.9 }),
+    concreteDark: mk('#a6a093', { roughness: 0.92 }),
+    glass: mk('#4f7fa6', { roughness: 0.14, metalness: 0.55, base: 0.97, emissive: '#1f344a', emissiveIntensity: 0.4 }),
+    rail: mk('#a9d2ea', { roughness: 0.2, metalness: 0.4, base: 0.5 }),
+    frame: mk('#333c4a', { roughness: 0.5, metalness: 0.45 }),
+    wood: mk('#9a7550', { roughness: 0.74 }),
+    roofUnit: mk('#7d8592', { roughness: 0.68, metalness: 0.25 }),
+  };
+})();
+
+function buildFacadeParts(dims, levels) {
+  const { cx, cz, w, d } = dims;
+  const parts = { concrete: [], concreteDark: [], glass: [], rail: [], frame: [], wood: [], roofUnit: [] };
+  const box = (list, sx, sy, sz, x, y, z) => list.push({ s: [sx, sy, sz], p: [x, y, z] });
+  const H = FLOOR_H;
+  const totalH = Math.max(1, levels) * H;
+  const x0 = cx - w / 2;
+  const x1 = cx + w / 2;
+  const z0 = cz - d / 2;
+  const z1 = cz + d / 2;
+  // Podium plinth
+  box(parts.concreteDark, w + 0.6, 0.45, d + 0.6, cx, 0.22, cz);
+  // Storeys: slab bands, glazing, mullions, balconies
+  for (let i = 0; i < levels; i += 1) {
+    const y0 = i * H;
+    box(parts.concrete, w + 0.3, 0.24, d + 0.3, cx, y0 + 0.12, cz);
+    const gh = 2.9;
+    const gy = y0 + 0.24 + gh / 2;
+    const cols = Math.max(3, Math.round(w / 3.8));
+    const bw = w / cols;
+    for (let c = 0; c < cols; c += 1) {
+      const bx = x0 + (c + 0.5) * bw;
+      box(parts.glass, bw - 0.32, gh, 0.12, bx, gy, z1 - 0.06);
+      box(parts.glass, bw - 0.32, gh, 0.12, bx, gy, z0 + 0.06);
+      if (c > 0) {
+        box(parts.frame, 0.16, gh + 0.1, 0.2, x0 + c * bw, gy, z1 + 0.02);
+        box(parts.frame, 0.16, gh + 0.1, 0.2, x0 + c * bw, gy, z0 - 0.02);
+      }
+    }
+    const scols = Math.max(2, Math.round(d / 4.4));
+    const bd = d / scols;
+    for (let c = 0; c < scols; c += 1) {
+      const bz = z0 + (c + 0.5) * bd;
+      box(parts.glass, 0.12, gh, bd - 0.34, x0 - 0.06, gy, bz);
+      box(parts.glass, 0.12, gh, bd - 0.34, x1 + 0.06, gy, bz);
+      if (c > 0) {
+        box(parts.frame, 0.2, gh + 0.1, 0.16, x0 - 0.02, gy, z0 + c * bd);
+        box(parts.frame, 0.2, gh + 0.1, 0.16, x1 + 0.02, gy, z0 + c * bd);
+      }
+    }
+    box(parts.frame, w + 0.04, 0.12, 0.16, cx, y0 + 1.12, z1 + 0.02);
+    box(parts.frame, w + 0.04, 0.12, 0.16, cx, y0 + 1.12, z0 - 0.02);
+    if (i >= 1) {
+      const bal = Math.max(2, Math.min(5, Math.round(w / 7.4)));
+      for (let b = 0; b < bal; b += 1) {
+        const bx = x0 + ((b + 0.5) / bal) * w;
+        const bwid = Math.min(4.4, w / bal - 0.9);
+        box(parts.concrete, bwid, 0.16, 1.0, bx, y0 + 0.1, z1 + 0.5);
+        box(parts.rail, bwid - 0.1, 1.0, 0.06, bx, y0 + 0.72, z1 + 0.97);
+        box(parts.rail, 0.06, 1.0, 0.88, bx - bwid / 2 + 0.05, y0 + 0.72, z1 + 0.53);
+        box(parts.rail, 0.06, 1.0, 0.88, bx + bwid / 2 - 0.05, y0 + 0.72, z1 + 0.53);
+        box(parts.frame, bwid + 0.04, 0.07, 0.09, bx, y0 + 1.24, z1 + 0.97);
+        if (b % 2 === 0) box(parts.wood, bwid * 0.34, 0.34, 0.34, bx - bwid * 0.26, y0 + 0.34, z1 + 0.82);
+      }
+      if (i % 2 === 1) {
+        for (const side of [-1, 1]) {
+          const sx = side < 0 ? x0 : x1;
+          const bz = cz - side * d * 0.16;
+          box(parts.concrete, 1.0, 0.16, 4.2, sx + side * 0.48, y0 + 0.1, bz);
+          box(parts.rail, 0.06, 1.0, 4.1, sx + side * 0.96, y0 + 0.72, bz);
+          box(parts.rail, 0.9, 1.0, 0.06, sx + side * 0.5, y0 + 0.72, bz - 2.05);
+          box(parts.rail, 0.9, 1.0, 0.06, sx + side * 0.5, y0 + 0.72, bz + 2.05);
+        }
+      }
+    }
+  }
+  // Vertical pilasters (front, back and sides)
+  const pil = Math.max(2, Math.round(w / 8));
+  for (let p = 0; p <= pil; p += 1) {
+    const px = x0 + (p / pil) * w;
+    box(parts.concrete, 0.42, totalH + 0.4, 0.34, px, (totalH + 0.4) / 2 + 0.2, z1 + 0.08);
+    box(parts.concrete, 0.42, totalH + 0.4, 0.34, px, (totalH + 0.4) / 2 + 0.2, z0 - 0.08);
+  }
+  for (const sx of [x0 - 0.08, x1 + 0.08]) {
+    for (const pz of [z0, cz - d * 0.22, cz + d * 0.22, z1]) {
+      box(parts.concrete, 0.36, totalH + 0.4, 0.42, sx, (totalH + 0.4) / 2 + 0.2, pz);
+    }
+  }
+  // Roof slab (occludes the interior from above), parapet and rooftop units
+  box(parts.concreteDark, w + 0.7, 0.3, d + 0.7, cx, totalH + 0.15, cz);
+  box(parts.concrete, w + 0.7, 0.6, 0.24, cx, totalH + 0.6, z1 + 0.23);
+  box(parts.concrete, w + 0.7, 0.6, 0.24, cx, totalH + 0.6, z0 - 0.23);
+  box(parts.concrete, 0.24, 0.6, d + 0.7, x0 - 0.23, totalH + 0.6, cz);
+  box(parts.concrete, 0.24, 0.6, d + 0.7, x1 + 0.23, totalH + 0.6, cz);
+  box(parts.roofUnit, Math.min(5.2, w * 0.18), 1.25, Math.min(3.2, d * 0.2), cx - w * 0.22, totalH + 0.92, cz - d * 0.16);
+  box(parts.roofUnit, Math.min(4.2, w * 0.15), 1.0, Math.min(2.8, d * 0.18), cx + w * 0.2, totalH + 0.8, cz - d * 0.1);
+  box(parts.wood, Math.min(7.5, w * 0.26), 0.14, Math.min(4.6, d * 0.3), cx + w * 0.03, totalH + 0.37, cz + d * 0.2);
+  // Lobby entrance on the front centre
+  const entX = cx;
+  box(parts.glass, 3.6, 2.7, 0.14, entX, 1.55, z1 + 0.12);
+  box(parts.frame, 3.9, 0.22, 0.3, entX, 2.98, z1 + 0.14);
+  box(parts.frame, 0.18, 2.9, 0.24, entX - 1.95, 1.6, z1 + 0.14);
+  box(parts.frame, 0.18, 2.9, 0.24, entX + 1.95, 1.6, z1 + 0.14);
+  box(parts.wood, 6.0, 0.16, 1.7, entX, 3.18, z1 + 0.85);
+  box(parts.concrete, 6.2, 0.22, 1.76, entX, 3.33, z1 + 0.85);
+  box(parts.concrete, 0.26, 3.2, 0.26, entX - 2.65, 1.62, z1 + 1.55);
+  box(parts.concrete, 0.26, 3.2, 0.26, entX + 2.65, 1.62, z1 + 1.55);
+  box(parts.concreteDark, 6.8, 0.16, 0.9, entX, 0.08, z1 + 0.45);
+  return parts;
+}
+
+function FacadeInstances({ mat, items, shadow }) {
+  const ref = useRef();
+  useLayoutEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < items.length; i += 1) {
+      const it = items[i];
+      dummy.position.set(it.p[0], it.p[1], it.p[2]);
+      dummy.scale.set(it.s[0], it.s[1], it.s[2]);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+  }, [items]);
+  if (!items.length) return null;
+  return (
+    <instancedMesh
+      ref={ref}
+      args={[undefined, undefined, items.length]}
+      material={mat}
+      castShadow={shadow}
+      receiveShadow
+      raycast={NO_RAYCAST}
+      frustumCulled={false}
+    >
+      <boxGeometry args={[1, 1, 1]} />
+    </instancedMesh>
+  );
+}
+
+function CondoFacade({ mode, floorCount, compactCount, floorDist, openPlan = false }) {
+  const group = useRef();
+  const camera = useThree((s) => s.camera);
+  const controls = useThree((s) => s.controls);
+  const levels = Math.max(1, floorCount || 1);
+  const dims = useMemo(() => {
+    if (mode === 'real') return { cx: 0.5, cz: -0.3, w: 35.8, d: 26.2 };
+    if (compactCount > 0) {
+      const half = (compactCount * RW + (compactCount - 1) * 0.16) / 2;
+      const w = (half + 0.08 + 0.24 + 0.22) * 2;
+      const z0 = -RD / 2 - 0.26 - 0.24;
+      const z1 = openPlan
+        ? COMPACT_FRONT_Z1 + 0.5 + 0.24
+        : RD / 2 + 2.0 + 0.16 + 0.5 + 0.24;
+      return { cx: 0, cz: (z0 + z1) / 2, w, d: z1 - z0 };
+    }
+    return { cx: 0, cz: 0, w: PROC_W + 1.0, d: PROC_D + 1.2 };
+  }, [mode, compactCount, openPlan]);
+  const parts = useMemo(() => buildFacadeParts(dims, levels), [dims, levels]);
+
+  useEffect(() => () => { FACADE_VIS.k = 0; }, []);
+
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    const target = controls?.target;
+    const dist = target ? camera.position.distanceTo(target) : camera.position.length();
+    const ref = Math.max(4, floorDist || 30);
+    const raw = clamp((dist / ref - 0.78) / 0.22, 0, 1);
+    const k = raw * raw * (3 - 2 * raw);
+    FACADE_VIS.k = k;
+    g.visible = k > 0.02;
+    for (const key of Object.keys(FACADE_MATS)) {
+      const m = FACADE_MATS[key];
+      m.opacity = (m.userData.baseOpacity ?? 1) * k;
+      m.depthWrite = k > 0.62;
+    }
+  });
+
+  return (
+    <group ref={group}>
+      {Object.keys(FACADE_MATS).map((key) => (
+        <FacadeInstances
+          key={key}
+          mat={FACADE_MATS[key]}
+          items={parts[key]}
+          shadow={key === 'concrete' || key === 'concreteDark' || key === 'frame' || key === 'wood'}
+        />
+      ))}
+    </group>
+  );
+}
 
 export function Grounds() {
   const trees = [[-14, 17], [-9, 21], [10, 20], [15, 16], [-19, 5], [20, 4], [-22, -9], [22, -10], [-16, 26], [17, 27]];
@@ -1947,6 +2177,7 @@ function ProcRoom({
           accent={accent}
           position={[slot.cx, base + 2.85, slot.cz]}
           width={2.9}
+          interior
         />
       </group>
     );
@@ -2013,7 +2244,7 @@ function ProcHubs({ base, z = 0, spread = 4.6, onCabin, onBrain, pending, allowC
           <sphereGeometry args={[0.62, 12, 12]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
         </mesh>
-        <SpriteLabel title="Shared Brain" subtitle="Work assignment" accent="#818cf8" position={[0, 1.05, 0]} width={1.9} />
+        <SpriteLabel title="Shared Brain" subtitle="Work assignment" accent="#818cf8" position={[0, 1.05, 0]} width={1.9} interior />
       </group>
       <group
         position={[spread, base, z]}
@@ -2043,7 +2274,7 @@ function ProcHubs({ base, z = 0, spread = 4.6, onCabin, onBrain, pending, allowC
           <boxGeometry args={[2.9, 2.6, 2.0]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
         </mesh>
-        <SpriteLabel title="Command cabin" subtitle={pending > 0 ? `${pending} awaiting approval` : 'Approvals'} accent="#f472b6" position={[0, 2.7, 0]} width={2.5} />
+        <SpriteLabel title="Command cabin" subtitle={pending > 0 ? `${pending} awaiting approval` : 'Approvals'} accent="#f472b6" position={[0, 2.7, 0]} width={2.5} interior />
       </group>
     </group>
   );
@@ -2082,16 +2313,57 @@ function SynthFloor({ floorData, floorNo, base, floorCount }) {
       ))}
       {items.map((it) => {
         const glb = GLB_FOR_KIND[it.kind];
-        if (!glb) return null;
-        return (
-          <Prop
-            key={it.id}
-            url={`${ASSETS}/furniture/${glb}`}
-            position={[it.x, it.elev || 0, it.z]}
-            rotation={[0, it.rot || 0, 0]}
-            scale={it.scale ?? 1}
-          />
-        );
+        if (glb) {
+          return (
+            <Prop
+              key={it.id}
+              url={`${ASSETS}/furniture/${glb}`}
+              position={[it.x, it.elev || 0, it.z]}
+              rotation={[0, it.rot || 0, 0]}
+              scale={it.scale ?? 1}
+            />
+          );
+        }
+        if (it.kind === 'glass_panel') {
+          return (
+            <group key={it.id} position={[it.x, it.elev || 0, it.z]} rotation={[0, it.rot || 0, 0]} scale={it.scale ?? 1}>
+              <mesh position={[0, 1.05, 0]} material={PM.glassA}>
+                <boxGeometry args={[2.2, 2.05, 0.06]} />
+              </mesh>
+              <mesh position={[0, 2.09, 0]} material={PM.frame}>
+                <boxGeometry args={[2.24, 0.08, 0.09]} />
+              </mesh>
+              <mesh position={[0, 0.04, 0]} material={PM.frame}>
+                <boxGeometry args={[2.24, 0.06, 0.09]} />
+              </mesh>
+            </group>
+          );
+        }
+        if (it.kind === 'rug') {
+          return (
+            <group key={it.id} position={[it.x, (it.elev || 0) + 0.04, it.z]} rotation={[0, it.rot || 0, 0]} scale={it.scale ?? 1}>
+              <mesh rotation={[-Math.PI / 2, 0, 0]} material={PM.rug} receiveShadow>
+                <planeGeometry args={[3.0, 2.0]} />
+              </mesh>
+            </group>
+          );
+        }
+        if (it.kind === 'pmonitor') {
+          return (
+            <group key={it.id} position={[it.x, it.elev || 0, it.z]} rotation={[0, it.rot || 0, 0]} scale={it.scale ?? 1}>
+              <mesh position={[0, 0.42, 0]} material={PM.monitor}>
+                <boxGeometry args={[0.54, 0.34, 0.05]} />
+              </mesh>
+              <mesh position={[0, 0.42, 0.032]} material={PM.screen}>
+                <boxGeometry args={[0.46, 0.26, 0.02]} />
+              </mesh>
+              <mesh position={[0, 0.15, 0]} material={PM.monitor}>
+                <boxGeometry args={[0.07, 0.3, 0.07]} />
+              </mesh>
+            </group>
+          );
+        }
+        return null;
       })}
       {stairs.map((s) => {
         const v = s.visual;
@@ -2153,30 +2425,61 @@ function ProcFloor({
   const rooms = floorData?.rooms || [];
   const compact = rooms.length > 0 && rooms.length <= 3;
   const compactCount = compact ? rooms.length : 0;
+  const openPlan = floorNo >= 2;
   const corridorZ = compact ? COMPACT_ROW_Z : 0;
-  const slabWidth = compact ? rooms.length * RW + (rooms.length - 1) * 0.16 + 0.56 : PROC_W + 0.56;
-  const slab = compact
-    ? { position: [0, base - 0.15, 1.3], args: [slabWidth, 0.3, RD + 2.6 + 0.56] }
-    : { position: [0, base - 0.15, 0], args: [PROC_W + 0.56, 0.3, PROC_D + 0.56] };
+  const slabWidth = compact ? rooms.length * RW + (rooms.length - 1) * 0.16 + 0.64 : PROC_W + 0.56;
+  let slab;
+  if (compact) {
+    if (openPlan) {
+      const z0 = -RD / 2 - 0.26;
+      const z1 = COMPACT_FRONT_Z1 + 0.5;
+      slab = { position: [0, base - 0.15, (z0 + z1) / 2], args: [slabWidth, 0.3, z1 - z0] };
+    } else {
+      slab = { position: [0, base - 0.15, 1.3], args: [slabWidth, 0.3, RD + 2.6 + 0.56] };
+    }
+  } else {
+    slab = { position: [0, base - 0.15, 0], args: [PROC_W + 0.56, 0.3, PROC_D + 0.56] };
+  }
   const emptyFloor = rooms.length === 0;
   return (
     <group>
       <mesh position={slab.position} material={PM.slab} castShadow receiveShadow>
         <boxGeometry args={slab.args} />
       </mesh>
-      <mesh position={[0, base + 0.012, corridorZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[slabWidth - 0.2, 2.5]} />
-        <primitive object={PM.corridor} attach="material" />
-      </mesh>
-      <mesh position={[0, base + 0.03, corridorZ + 0.72]}>
-        <boxGeometry args={[slabWidth - 3.4, 0.016, 0.07]} />
-        <primitive object={PM.corridorLight} attach="material" />
-      </mesh>
-      <mesh position={[0, base + 0.03, corridorZ - 0.72]}>
-        <boxGeometry args={[slabWidth - 3.4, 0.016, 0.07]} />
-        <primitive object={PM.corridorLight} attach="material" />
-      </mesh>
-      {emptyFloor ? (
+      {!openPlan ? (
+        <>
+          <mesh position={[0, base + 0.012, corridorZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+            <planeGeometry args={[slabWidth - 0.2, 2.5]} />
+            <primitive object={PM.corridor} attach="material" />
+          </mesh>
+          <mesh position={[0, base + 0.03, corridorZ + 0.72]}>
+            <boxGeometry args={[slabWidth - 3.4, 0.016, 0.07]} />
+            <primitive object={PM.corridorLight} attach="material" />
+          </mesh>
+          <mesh position={[0, base + 0.03, corridorZ - 0.72]}>
+            <boxGeometry args={[slabWidth - 3.4, 0.016, 0.07]} />
+            <primitive object={PM.corridorLight} attach="material" />
+          </mesh>
+        </>
+      ) : null}
+      {openPlan ? (
+        <>
+          <SynthFloor
+            floorData={floorData}
+            floorNo={floorNo}
+            base={base}
+            floorCount={floorCount}
+          />
+          <SpriteLabel
+            title="Open workspace"
+            subtitle={`Floor ${floorNo} · open-plan studio`}
+            accent="#7c6cf6"
+            position={[0, base + 3.1, 0]}
+            width={4.2}
+            interior
+          />
+        </>
+      ) : emptyFloor ? (
         <>
           <SynthFloor
             floorData={floorData}
@@ -2190,6 +2493,7 @@ function ProcFloor({
             accent="#7c6cf6"
             position={[0, base + 3.1, 0]}
             width={4.2}
+            interior
           />
         </>
       ) : (
@@ -2404,6 +2708,11 @@ const Office3D = forwardRef(function Office3D(
   // The detailed shell shows floor 1 (and the whole-building view); synthetic
   // upper floors render as their own walkable floor scenes.
   const showReal = real && !(selectedFloor > 1 && effectiveView === 'floor');
+  const facadeCompact = effectiveView === 'company' ? 0 : compactCount;
+  const facadeFloorDist = useMemo(
+    () => presetDistance(computePreset(showReal ? 'real' : 'proc', 'floor', selectedFloor, floors.length, null, showReal ? 0 : facadeCompact)),
+    [showReal, selectedFloor, floors.length, facadeCompact],
+  );
 
   const api = useMemo(() => ({
     dolly: (factor) => cameraRef.current?.dolly(factor),
@@ -2547,6 +2856,15 @@ const Office3D = forwardRef(function Office3D(
               totalAgents={totalAgents}
             />
           )}
+          {effectiveView !== 'room' ? (
+            <CondoFacade
+              mode={showReal ? 'real' : 'proc'}
+              floorCount={floors.length}
+              compactCount={showReal ? 0 : facadeCompact}
+              floorDist={facadeFloorDist}
+              openPlan={!showReal && selectedFloor >= 2}
+            />
+          ) : null}
         </Suspense>
       </Canvas>
       {tip ? (

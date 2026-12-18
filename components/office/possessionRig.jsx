@@ -25,7 +25,7 @@ function seatedEyeHeight(item) {
 
 export default function PlayerRig({
   rt, floor, world, itemsMap, blockers, bounds, inputRef, camMode, arrange, baseY, spawn,
-  onStatus, onHint, poseRef, occupiedChairs, onStairs,
+  onStatus, onHint, poseRef, occupiedChairs, onStairs, reducedMotion,
 }) {
   const occupiedRef = useRef(occupiedChairs);
   occupiedRef.current = occupiedChairs;
@@ -48,9 +48,23 @@ export default function PlayerRig({
   camModeRef.current = camMode;
   const onStairsRef = useRef(onStairs);
   onStairsRef.current = onStairs;
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   const firstCam = useRef(true);
+  const camBlend = useRef(null);
   const look = useRef(new THREE.Vector3());
   const stat = useRef({ t: 0, seated: null, loc: '' });
+
+  // Glide the camera from where it is now to the new framing instead of
+  // snapping when the pose, seat or character changes.
+  const beginCamBlend = () => {
+    if (reducedMotionRef.current) {
+      camBlend.current = null;
+      firstCam.current = true;
+      return;
+    }
+    camBlend.current = { from: camera.position.clone(), t: 0, dur: 0.36 };
+  };
 
   const pushStatus = (immediate = false) => {
     const r = rt.current;
@@ -113,7 +127,7 @@ export default function PlayerRig({
     st.moving = false;
     st.running = false;
     st.turnTimer = 0;
-    firstCam.current = true;
+    beginCamBlend();
     pushStatus(true);
     if (!silent) hintRef.current?.('Standing');
   };
@@ -130,7 +144,7 @@ export default function PlayerRig({
     st.moving = false;
     st.running = false;
     st.turnTimer = 0;
-    firstCam.current = true;
+    beginCamBlend();
     pushStatus(true);
     hintRef.current?.(`Seated · ${item.label}`);
   };
@@ -199,10 +213,18 @@ export default function PlayerRig({
     st.seen = st.seen || {};
     const input = inputRef.current;
     if (input?.cmd) st.seen = { sit: input.cmd.sit || 0, interact: input.cmd.interact || 0 };
-    firstCam.current = true;
+    beginCamBlend();
     poseRef.current = { x: st.x, z: st.z, floor, heading: st.heading, seatedItemId: null };
     pushStatus(true);
   }, [spawn.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Switching camera views also eases into the new framing.
+  const prevCamMode = useRef(camMode);
+  useEffect(() => {
+    if (prevCamMode.current === camMode) return;
+    prevCamMode.current = camMode;
+    if (camMode !== 'first') beginCamBlend();
+  }, [camMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the open-door array in sync if the world changes size.
   useEffect(() => {
@@ -341,7 +363,7 @@ export default function PlayerRig({
       const sp = Math.sin(st.camPitch);
       look.current.set(camera.position.x + F.x * cp, eyeY - sp, camera.position.z + F.z * cp);
       camera.lookAt(look.current);
-      firstCam.current = true;
+      camBlend.current = null;
     } else {
       const follow = mode === 'follow';
       const baseDist = seatedItem ? (follow ? 4.9 : 2.7) : (follow ? 5.5 : 3.1);
@@ -389,6 +411,17 @@ export default function PlayerRig({
       if (firstCam.current) {
         camera.position.set(safe.x, safe.y, safe.z);
         firstCam.current = false;
+        camBlend.current = null;
+      } else if (camBlend.current) {
+        const b = camBlend.current;
+        b.t = Math.min(1, b.t + dt / b.dur);
+        const e = 1 - (1 - b.t) ** 3;
+        camera.position.set(
+          b.from.x + (safe.x - b.from.x) * e,
+          b.from.y + (safe.y - b.from.y) * e,
+          b.from.z + (safe.z - b.from.z) * e,
+        );
+        if (b.t >= 1) camBlend.current = null;
       } else {
         const k = 1 - Math.exp(-14 * dt);
         camera.position.x += (safe.x - camera.position.x) * k;

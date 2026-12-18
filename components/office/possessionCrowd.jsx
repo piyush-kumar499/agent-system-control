@@ -174,17 +174,36 @@ export function buildRoamerPaths(world, seats, excludeIds, max = 6) {
   const roomsById = new Map((world.roomsInfo || []).map((r) => [r.id, r]));
   const out = [];
   const usedRooms = new Set();
+  // Open-plan floors have no cells, so walkers follow the clear circulation
+  // lanes in front of the desk pods instead of cutting through furniture.
+  const openLane = (room) => {
+    if (world.compact) return { x0: room.x0 + 2.6, x1: room.x1 - 2.6, z0: 5.45, z1: 6.0 };
+    if (room.id === 'open-lounge') return { x0: room.x0 + 3.0, x1: room.x1 - 3.0, z0: 7.45, z1: 8.15 };
+    if (room.id === 'open-work') return { x0: room.x0 + 2.0, x1: room.x1 - 1.6, z0: 2.0, z1: 3.1 };
+    if (room.id === 'open-focus') return { x0: room.x0 + 1.6, x1: room.x1 - 2.0, z0: 2.0, z1: 3.1 };
+    return null;
+  };
   for (const seat of seats || []) {
     if (out.length >= max) break;
     if (excludeIds.has(seat.agentId) || usedRooms.has(seat.roomId)) continue;
     const room = roomsById.get(seat.roomId);
     if (!room) continue;
-    const inset = 0.5;
-    const x0 = room.x0 + inset;
-    const x1 = room.x1 - inset;
-    const z0 = room.z0 + inset;
-    const z1 = room.z1 - inset;
-    if (x1 - x0 < 1.4 || z1 - z0 < 1.4) continue;
+    let x0;
+    let x1;
+    let z0;
+    let z1;
+    if (world.openPlan) {
+      const lane = openLane(room);
+      if (!lane) continue;
+      ({ x0, x1, z0, z1 } = lane);
+    } else {
+      const inset = 0.5;
+      x0 = room.x0 + inset;
+      x1 = room.x1 - inset;
+      z0 = room.z0 + inset;
+      z1 = room.z1 - inset;
+    }
+    if (x1 - x0 < 1.4 || z1 - z0 < 0.4) continue;
     usedRooms.add(seat.roomId);
     out.push({
       id: seat.agentId,
@@ -196,7 +215,7 @@ export function buildRoamerPaths(world, seats, excludeIds, max = 6) {
   return out;
 }
 
-function Roamer({ path, baseY, reducedMotion, onPick }) {
+function Roamer({ path, baseY, reducedMotion, onPick, liveRef }) {
   const group = useRef();
   const walk = useRef({ amp: 0, run: false, type: false });
   const state = useRef({
@@ -207,6 +226,12 @@ function Roamer({ path, baseY, reducedMotion, onPick }) {
     t: path.offset,
   });
   const color = useMemo(() => PALETTE[hashString(path.id) % PALETTE.length], [path.id]);
+
+  useEffect(() => {
+    if (!liveRef) return undefined;
+    liveRef.current.set(path.id, { x: path.points[0].x, z: path.points[0].z, heading: 0 });
+    return () => { liveRef.current.delete(path.id); };
+  }, [liveRef, path]);
 
   useFrame((_, delta) => {
     const g = group.current;
@@ -239,6 +264,7 @@ function Roamer({ path, baseY, reducedMotion, onPick }) {
     walk.current.type = false;
     g.position.set(st.pos.x, baseY, st.pos.z);
     g.rotation.y = st.heading;
+    if (liveRef) liveRef.current.set(path.id, { x: st.pos.x, z: st.pos.z, heading: st.heading });
   });
 
   return (
@@ -258,7 +284,7 @@ function Roamer({ path, baseY, reducedMotion, onPick }) {
   );
 }
 
-export function ProcRoamers({ paths, baseY, reducedMotion, switchMode, onPick }) {
+export function ProcRoamers({ paths, baseY, reducedMotion, switchMode, onPick, liveRef }) {
   if (!paths?.length) return null;
   return (
     <>
@@ -269,6 +295,7 @@ export function ProcRoamers({ paths, baseY, reducedMotion, switchMode, onPick })
           baseY={baseY}
           reducedMotion={reducedMotion}
           onPick={switchMode ? onPick : null}
+          liveRef={liveRef}
         />
       ))}
     </>

@@ -98,10 +98,12 @@ function ProcFloorShell({ world }) {
         <boxGeometry args={[apronW, 0.34, apronD]} />
         <meshStandardMaterial color="#2b3c5c" roughness={0.9} />
       </mesh>
-      <mesh position={[cx, 0.012, corC]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[Math.max(1, w - 0.3), corD]} />
-        <primitive object={PM.corridor} attach="material" />
-      </mesh>
+      {!world.openPlan ? (
+        <mesh position={[cx, 0.012, corC]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[Math.max(1, w - 0.3), corD]} />
+          <primitive object={PM.corridor} attach="material" />
+        </mesh>
+      ) : null}
       {world.walls.map((wall, i) => {
         const ww = Math.max(0.04, wall.x1 - wall.x0);
         const wd = Math.max(0.04, wall.z1 - wall.z0);
@@ -300,7 +302,7 @@ function SceneContents({
   floor, world, items, blockers, agents, activeChar, spawn, inputRef, rt, poseRef,
   camMode, arrange, selectedId, parkedHere, parkedIds, guidePose, reducedMotion, switchMode,
   onPickCharacter, onSelfClick, onCommitItem, onSelectItem, onStatus, onHint, onHover, occupiedChairs,
-  onStairs,
+  onStairs, roamers, liveRef,
 }) {
   const baseY = world.baseY || 0;
   const worldShell = world.shell || 'proc';
@@ -311,15 +313,16 @@ function SceneContents({
     if (activeChar?.id && activeChar.id !== 'guide') s.add(activeChar.id);
     return s;
   }, [parkedIds, activeChar]);
-  const roamers = useMemo(
-    () => (worldShell === 'proc' ? buildRoamerPaths(world, world.seats, ambientExclude) : []),
-    [worldShell, world, ambientExclude],
+  const roamerFallback = useMemo(
+    () => (worldShell === 'proc' && !roamers ? buildRoamerPaths(world, world.seats, ambientExclude) : []),
+    [worldShell, world, ambientExclude, roamers],
   );
+  const roamerPaths = roamers || roamerFallback;
   const crowdExclude = useMemo(() => {
     const s = new Set(ambientExclude);
-    for (const r of roamers) s.add(r.id);
+    for (const r of roamerPaths) s.add(r.id);
     return s;
-  }, [ambientExclude, roamers]);
+  }, [ambientExclude, roamerPaths]);
 
   const seedRef = useRef(false);
   useEffect(() => {
@@ -416,11 +419,12 @@ function SceneContents({
             onPick={onPickCharacter}
           />
           <ProcRoamers
-            paths={roamers}
+            paths={roamerPaths}
             baseY={baseY}
             reducedMotion={reducedMotion}
             switchMode={!arrange}
             onPick={onPickCharacter}
+            liveRef={liveRef}
           />
         </>
       )}
@@ -468,6 +472,7 @@ function SceneContents({
         poseRef={poseRef}
         occupiedChairs={occupiedChairs}
         onStairs={onStairs}
+        reducedMotion={reducedMotion}
       />
     </>
   );

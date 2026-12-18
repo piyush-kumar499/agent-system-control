@@ -13,6 +13,10 @@ export const FLOOR_H = 4.2;
 export const PROC_W = 3 * RW + 4 * 0.16;
 export const PROC_D = 2 * RD + 2.6 + 3 * 0.16;
 export const COMPACT_ROW_Z = RD / 2 + 1.3;
+// Compact open-plan floors extend past the lift/stair landing into a glazed
+// studio wing, so entering the floor faces the workspace instead of a wall.
+export const COMPACT_FRONT_Z0 = RD + 4.4;
+export const COMPACT_FRONT_Z1 = COMPACT_FRONT_Z0 + 0.16;
 export const STORE_LAYOUT = 'agent_office_furniture_v1';
 export const STORE_PARKED = 'agent_office_parked_v1';
 
@@ -39,8 +43,12 @@ const FP = {
   crate: [1.0, 0.9],
   cabinet: [0.55, 1.5],
   pdesk: [1.62, 0.8],
+  desk: [1.62, 0.8],
   pchair: [0.64, 0.64],
+  chair: [0.64, 0.64],
   pmonitor: [0.52, 0.3],
+  glass_panel: [2.2, 0.1],
+  rug: [3.0, 2.0],
 };
 
 export const GLB_FOR_KIND = {
@@ -85,6 +93,8 @@ const LABELS = {
   pdesk: 'Desk',
   pchair: 'Office chair',
   pmonitor: 'Monitor',
+  glass_panel: 'Glass partition',
+  rug: 'Area rug',
 };
 
 const SITTABLE = new Set(['chair', 'sofa', 'stool', 'pchair']);
@@ -103,7 +113,7 @@ function makeItem(id, kind, x, z, extra = {}) {
     rot: extra.rot || 0,
     scale,
     elev: extra.elev || 0,
-    blocks: extra.blocks ?? !['wall_display', 'whiteboard', 'directory_sign', 'pmonitor'].includes(kind),
+    blocks: extra.blocks ?? !['wall_display', 'whiteboard', 'directory_sign', 'pmonitor', 'rug'].includes(kind),
     footprint: extra.footprint
       ? [extra.footprint[0], extra.footprint[1]]
       : [fp[0] * scale, fp[1] * scale],
@@ -517,6 +527,293 @@ function doorSegmentsHorizontal(z0, z1, x0, x1, doorX, doorW) {
   return out;
 }
 
+/* ── Open-plan upper floors ────────────────────────────────────────────────
+ * Floor 2 and above are a single open workspace: no room cells, no room
+ * doors and no interior partitions. Desks sit in pods, with a kitchen island,
+ * lounge corners and glass meeting nooks around the edges. The lift, stairs
+ * and entrance keep the exact same coordinates as the compartment layout so
+ * movement, probes and saved poses stay valid.
+ */
+
+function openPlanZones(compact, halfW, halfD, compactSpan) {
+  if (compact) {
+    const half = compactSpan / 2;
+    const split = RD / 2;
+    // The rear half of the core (where Floor 1 has cells) and the glazed front
+    // wing stay one continuous floor: two labelled areas, no room cells.
+    return [
+      { id: 'open-studio', name: 'Open studio', x0: -half, x1: half, z0: split, z1: COMPACT_FRONT_Z0 },
+      { id: 'open-social', name: 'Lounge & social', x0: -half, x1: half, z0: -split, z1: split },
+    ];
+  }
+  const corridorHalf = 1.38;
+  return [
+    { id: 'open-work', name: 'Open workspace', x0: -halfW, x1: 0, z0: -halfD, z1: -corridorHalf },
+    { id: 'open-focus', name: 'Focus studio', x0: 0, x1: halfW, z0: -halfD, z1: -corridorHalf },
+    { id: 'open-lounge', name: 'Lounge & collaboration', x0: -halfW, x1: halfW, z0: corridorHalf, z1: halfD },
+  ];
+}
+
+function emitOpenPlanDesks(items, seats, floorNo, list, grid, roomId, roomName) {
+  list.forEach((entry, i) => {
+    const seat = grid.seats[i];
+    if (!seat) return;
+    const s = grid.scale;
+    const key = entry.key;
+    const deskId = `p:${floorNo}:open:desk-${key}`;
+    const chairId = `p:${floorNo}:open:chair-${key}`;
+    const monitorId = `p:${floorNo}:open:monitor-${key}`;
+    items.push(makeItem(deskId, 'desk', seat.desk[0], seat.desk[1], { scale: s, roomId, roomName }));
+    items.push(makeItem(chairId, 'chair', seat.seat[0], seat.seat[1], {
+      rot: rad(seat.seat[2]), scale: s, roomId, roomName,
+    }));
+    items.push(makeItem(monitorId, 'pmonitor', seat.desk[0], seat.desk[1] - 0.12 * s, {
+      scale: s, elev: 0.78 * s, roomId, roomName,
+    }));
+    seats.push({
+      agentId: entry.agent.agentId,
+      x: seat.seat[0],
+      z: seat.seat[1],
+      rot: rad(seat.seat[2]),
+      scale: s,
+      chairId,
+      deskId,
+      monitorId,
+      roomId,
+      roomName,
+    });
+  });
+}
+
+function addOpenPlanDesks(items, seats, floorNo, deskAgents, zones, compact, compactSpan) {
+  if (!deskAgents.length) return;
+  if (compact) {
+    const half = compactSpan / 2;
+    const zone = zones[0];
+    // Front glazed wing: desk pods either side of a central aisle aligned with
+    // the lift, leaving the stair landing and entry band clear.
+    const x0 = -half + 1.2;
+    const x1 = half - 1.2;
+    const z0 = RD / 2 + 2.9;
+    const z1 = Math.max(z0 + 1.4, COMPACT_FRONT_Z0 - 0.9);
+    const split = x1 - x0 > 10 ? 2 : 1;
+    const gap = split === 2 ? 2.0 : 0;
+    const width = (x1 - x0 - gap * (split - 1)) / split;
+    const groups = Array.from({ length: split }, () => []);
+    // Deal round-robin so every pod gets a balanced mix of teams.
+    deskAgents.forEach((entry, i) => groups[i % split].push(entry));
+    groups.forEach((list, gi) => {
+      if (!list.length) return;
+      const gx0 = x0 + gi * (width + gap);
+      const gx1 = gx0 + width;
+      const grid = deskGrid(gx0, gx1, z0, z1, list.length);
+      emitOpenPlanDesks(items, seats, floorNo, list, grid, zone.id, zone.name);
+    });
+    return;
+  }
+  const groups = zones.map(() => []);
+  const perZone = Math.max(1, Math.ceil(deskAgents.length / zones.length));
+  deskAgents.forEach((entry, i) => {
+    const gi = Math.min(zones.length - 1, Math.floor(i / perZone));
+    groups[gi].push(entry);
+  });
+  groups.forEach((list, gi) => {
+    if (!list.length) return;
+    const zone = zones[gi];
+    const gx0 = zone.x0 + 0.9;
+    const gx1 = zone.x1 - 0.9;
+    const gz0 = zone.z0 + 0.8;
+    const gz1 = zone.z1 - 0.8;
+    const grid = deskGrid(gx0, gx1, gz0, gz1, list.length);
+    emitOpenPlanDesks(items, seats, floorNo, list, grid, zone.id, zone.name);
+  });
+}
+
+/* Glass meeting nook: a table with two chairs inside three glass panels.
+ * rot 0 opens toward +z (glass back on -z); rot PI opens toward -z. */
+function addOpenPlanPod(items, floorNo, key, x, z, rot = 0) {
+  const roomName = 'Meeting pod';
+  const add = (suffix, kind, px, pz, extra = {}) => {
+    items.push(makeItem(`p:${floorNo}:open:${key}:${suffix}`, kind, px, pz, {
+      roomId: null, roomName, ...extra,
+    }));
+  };
+  const dir = rot === 0 ? 1 : -1;
+  const back = z - 1.15 * dir;
+  add('table', 'meeting_table', x, z);
+  add('chair-a', 'chair', x, z - 0.95, { rot: 0 });
+  add('chair-b', 'chair', x, z + 0.95, { rot: Math.PI });
+  add('glass-back-a', 'glass_panel', x - 1.1, back);
+  add('glass-back-b', 'glass_panel', x + 1.1, back);
+  add('glass-side-a', 'glass_panel', x - 2.1, z, { rot: Math.PI / 2 });
+  add('glass-side-b', 'glass_panel', x + 2.1, z, { rot: Math.PI / 2 });
+}
+
+function addOpenPlanLooseItems(items, floorNo, halfW, halfD, compact, compactSpan) {
+  const add = (key, kind, x, z, extra = {}) => {
+    items.push(makeItem(`p:${floorNo}:open:${key}`, kind, x, z, {
+      roomId: null, roomName: 'Open workspace', ...extra,
+    }));
+  };
+  if (compact) {
+    const half = compactSpan / 2;
+    const social = { roomId: 'open-social', roomName: 'Lounge & social' };
+    // Rear social wing: kitchen island in the centre, glass meeting pods toward
+    // the sides and lounge corners behind them on the widest plans.
+    add('kitchen:island', 'high_table', 0, 0.8, social);
+    add('kitchen:stool-a', 'stool', -1.15, 0.8, social);
+    add('kitchen:stool-b', 'stool', 1.15, 0.8, social);
+    const podX = half - 2.9;
+    if (half >= 8.2) {
+      addOpenPlanPod(items, floorNo, 'pod-left', -podX, 0.4, 0);
+      addOpenPlanPod(items, floorNo, 'pod-right', podX, 0.4, 0);
+    }
+    if (half >= 13.0) {
+      const lx = half - 2.9;
+      add('lounge-left:rug', 'rug', -lx, -2.2);
+      add('lounge-left:sofa', 'sofa', -lx, -2.55, { rot: 0 });
+      add('lounge-left:table', 'coffee_table', -lx, -1.45);
+      add('lounge-right:rug', 'rug', lx, -2.2);
+      add('lounge-right:sofa', 'sofa', lx, -2.55, { rot: 0 });
+      add('lounge-right:table', 'coffee_table', lx, -1.45);
+    } else if (half < 8.2) {
+      add('lounge:rug', 'rug', 0, -2.3);
+      add('lounge:sofa', 'sofa', 0, -2.65, { rot: 0 });
+      add('lounge:table', 'coffee_table', 0, -1.45);
+    }
+    add('plant-back-left', 'plant_large', -half + 0.85, 3.0, { scale: 0.95 });
+    add('plant-back-right', 'plant_large', half - 0.85, 3.0, { scale: 0.95 });
+    add('plant-entry-left', 'plant_small', -2.9, 6.3);
+    add('plant-entry-right', 'plant_small', 2.9, 6.3);
+    return;
+  }
+  // Non-compact upper floors with rooms: desks fill the two rear wings, so
+  // the front zone becomes kitchen, glass nooks and lounge.
+  add('kitchen:island', 'high_table', 0, 5.7);
+  add('kitchen:stool-a', 'stool', -1.15, 5.7);
+  add('kitchen:stool-b', 'stool', 1.15, 5.7);
+  addOpenPlanPod(items, floorNo, 'pod-front-left', -7.2, 5.2, Math.PI);
+  addOpenPlanPod(items, floorNo, 'pod-front-right', 7.2, 5.2, Math.PI);
+  add('rug-front-a', 'rug', -12.6, 6.3);
+  add('rug-front-b', 'rug', 12.6, 6.3);
+  add('sofa-front-a', 'sofa', -12.6, 6.8, { rot: Math.PI });
+  add('table-front-a', 'coffee_table', -12.6, 5.6);
+  add('sofa-front-b', 'sofa', 12.6, 6.8, { rot: Math.PI });
+  add('table-front-b', 'coffee_table', 12.6, 5.6);
+  add('plant-front-a', 'plant_large', -halfW + 1.0, 8.0, { scale: 1.0 });
+  add('plant-front-b', 'plant_large', halfW - 1.0, 8.0, { scale: 1.0 });
+}
+
+function buildOpenPlanWorld({
+  rooms, floorNo, floorCount, compact, compactCount, baseY, halfW, halfD, compactSpan, stairs, stairBlocks,
+}) {
+  const items = [];
+  const walls = [];
+  const partitions = [];
+  const seats = [];
+  const doors = [];
+  const zones = openPlanZones(compact, halfW, halfD, compactSpan);
+  const roomsInfo = zones.map((z) => ({ ...z }));
+  const deskAgents = rooms.flatMap((room, ri) => room.desks.map((agent, di) => ({
+    agent, roomId: room.id, roomName: room.name, key: `${ri}-${di}`,
+  })));
+
+  if (compact) {
+    const half = compactSpan / 2;
+    const outer = half + 0.08;
+    const corridorZ0 = RD / 2 + 0.16;
+    const corridorZ1 = RD / 2 + 2.0;
+    const frontZ0 = COMPACT_FRONT_Z0;
+    const frontZ1 = COMPACT_FRONT_Z1;
+    const glassify = (boxes) => boxes.map((b) => ({ ...b, glass: true }));
+    walls.push(...glassify([wallBox(-outer - 0.08, outer + 0.08, -RD / 2 - 0.16, -RD / 2)]));
+    walls.push(...glassify([wallBox(-outer - 0.16, -outer, -RD / 2 - 0.16, frontZ1)]));
+    walls.push(...glassify([wallBox(outer, outer + 0.16, -RD / 2 - 0.16, frontZ1)]));
+    walls.push(...glassify(doorSegmentsHorizontal(frontZ0, frontZ1, -outer, outer, 0, 2.8)));
+    doors.push({ x: 0, z: frontZ0 + 0.08, w: 2.8, h: 2.25, axis: 'x', label: 'Main entrance', exterior: true });
+
+    addOpenPlanDesks(items, seats, floorNo, deskAgents, zones, true, compactSpan);
+    addOpenPlanLooseItems(items, floorNo, halfW, halfD, true, compactSpan);
+    const slab = { x0: -outer - 0.24, x1: outer + 0.24, z0: -RD / 2 - 0.26, z1: frontZ1 + 0.5 };
+    return {
+      shell: 'proc',
+      floor: floorNo,
+      baseY,
+      bounds: floorNo === 1
+        ? { x0: -Math.max(16, half + 8), x1: Math.max(16, half + 8), z0: -11, z1: 13 }
+        : { x0: -Math.max(6, half + 2), x1: Math.max(6, half + 2), z0: -RD / 2 - 0.8, z1: frontZ1 + 3.4 },
+      interior: slab,
+      perimeter: { x0: -outer - 0.08, x1: outer + 0.08, z0: -RD / 2 - 0.08, z1: frontZ0 + 0.08, h: 2.8 },
+      walls,
+      partitions,
+      items,
+      seats,
+      doors,
+      stairs,
+      stairBlocks,
+      roomsInfo,
+      gate: { x: 0, z: frontZ1 + 1.6, heading: Math.PI },
+      lift: { x: 0, z: corridorZ0 + 0.75, heading: 0 },
+      renderWalls: true,
+      compact: true,
+      compactCount,
+      width: slab.x1 - slab.x0,
+      depth: slab.z1 - slab.z0,
+      slab,
+      corridor: { z0: corridorZ0, z1: corridorZ1 },
+      openPlan: true,
+    };
+  }
+
+  const corridorHalf = 1.38;
+  const outerWalls = [
+    ...doorSegmentsHorizontal(halfD - 0.16, halfD, -halfW, halfW, 0, 3.8),
+    wallBox(-halfW, halfW, -halfD, -halfD + 0.16),
+    wallBox(-halfW - 0.16, -halfW, -halfD, halfD),
+    wallBox(halfW, halfW + 0.16, -halfD, halfD),
+  ];
+  for (const w of outerWalls) w.glass = true;
+  walls.push(...outerWalls);
+  doors.push({ x: 0, z: halfD - 0.08, w: 3.8, h: 2.3, axis: 'x', label: 'Main entrance', exterior: true });
+
+  if (deskAgents.length) {
+    // Desks go in the two rear wings; the front zone stays social.
+    addOpenPlanDesks(items, seats, floorNo, deskAgents, zones.slice(0, 2), false);
+    addOpenPlanLooseItems(items, floorNo, halfW, halfD, false, compactSpan);
+  } else {
+    addExpansionFloorItems(items, floorNo, halfW, halfD, corridorHalf);
+  }
+  const slab = { x0: -halfW - 0.3, x1: halfW + 0.3, z0: -halfD - 0.3, z1: halfD + 0.3 };
+  return {
+    shell: 'proc',
+    floor: floorNo,
+    baseY,
+    bounds: floorNo === 1
+      ? { x0: -21, x1: 21, z0: -14, z1: 15 }
+      : { x0: -Math.max(8, halfW + 1), x1: Math.max(8, halfW + 1), z0: -halfD - 0.8, z1: halfD + 4.6 },
+    interior: slab,
+    perimeter: { x0: -halfW - 0.08, x1: halfW + 0.08, z0: -halfD + 0.08, z1: halfD - 0.08, h: 2.8 },
+    walls,
+    partitions,
+    items,
+    seats,
+    doors,
+    stairs,
+    stairBlocks,
+    roomsInfo,
+    gate: { x: 0, z: halfD + 3.0, heading: Math.PI },
+    lift: { x: 2.7, z: 0, heading: 0 },
+    renderWalls: true,
+    compact: false,
+    compactCount: 0,
+    width: slab.x1 - slab.x0,
+    depth: slab.z1 - slab.z0,
+    slab,
+    corridor: { z0: -corridorHalf, z1: corridorHalf },
+    openPlan: true,
+  };
+}
+
 export function buildProcWorld(floorData, floorNo, floorCount = 1) {
   const rooms = floorData?.rooms || [];
   const compactCount = rooms.length > 0 && rooms.length <= 3 ? rooms.length : 0;
@@ -526,6 +823,11 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
   const halfD = PROC_D / 2;
   const compactSpan = compact ? compactCount * RW + (compactCount - 1) * 0.16 : 0;
   const { zones: stairs, blocks: stairBlocks } = procStairs(floorNo, floorCount, compact);
+  if (floorNo >= 2) {
+    return buildOpenPlanWorld({
+      rooms, floorNo, floorCount, compact, compactCount, baseY, halfW, halfD, compactSpan, stairs, stairBlocks,
+    });
+  }
   const items = [];
   const walls = [];
   const partitions = [];
@@ -956,6 +1258,11 @@ export function locationFor(world, x, z) {
   }
   for (const room of world.roomsInfo || []) {
     if (x >= room.x0 && x <= room.x1 && z >= room.z0 && z <= room.z1) return room.name;
+  }
+  if (world.openPlan) {
+    const s = world.slab;
+    if (s && (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1)) return 'Grounds';
+    return 'Open floor';
   }
   if (world.compact) {
     if (world.corridor && z >= world.corridor.z0 - 0.2 && z <= world.corridor.z1 + 0.2) return 'Entrance corridor';

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 const CAM_LABELS = {
   shoulder: 'Over-the-shoulder',
@@ -92,16 +92,93 @@ function minimapFrame(world) {
   return { x0, z0, w: Math.max(6, x1 - x0), h: Math.max(6, z1 - z0) };
 }
 
-export function PossessionMinimap({ world, floor, status, pois }) {
+function arrowPoints(x, z, heading, r) {
+  const tip = [x + Math.sin(heading) * r, z + Math.cos(heading) * r];
+  const left = [x + Math.sin(heading + 2.65) * r * 0.62, z + Math.cos(heading + 2.65) * r * 0.62];
+  const right = [x + Math.sin(heading - 2.65) * r * 0.62, z + Math.cos(heading - 2.65) * r * 0.62];
+  return `${tip[0]},${tip[1]} ${left[0]},${left[1]} ${right[0]},${right[1]}`;
+}
+
+export function PossessionMinimap({
+  world, floor, status, pois, poseRef, liveRef, roamers, ambientSeats, reducedMotion,
+}) {
   const frame = useMemo(() => minimapFrame(world), [world]);
-  const px = Math.min(Math.max(status?.x ?? 0, frame.x0 + 0.4), frame.x0 + frame.w - 0.4);
-  const pz = Math.min(Math.max(status?.z ?? 0, frame.z0 + 0.4), frame.z0 + frame.h - 0.4);
-  const heading = typeof status?.heading === 'number' ? status.heading : 0;
-  const r = 0.52;
-  const tip = [px + Math.sin(heading) * r, pz + Math.cos(heading) * r];
-  const left = [px + Math.sin(heading + 2.65) * r * 0.62, pz + Math.cos(heading + 2.65) * r * 0.62];
-  const right = [px + Math.sin(heading - 2.65) * r * 0.62, pz + Math.cos(heading - 2.65) * r * 0.62];
+  const activeRef = useRef();
+  const roamerRefs = useRef(new Map());
+  const liveState = useRef({ x: 0, z: 0, heading: 0, init: false, floor: null });
+  const roamerState = useRef(new Map());
   const rooms = world.roomsInfo || [];
+
+  const setRoamerNode = (id, kind, el) => {
+    const cur = roamerRefs.current.get(id) || {};
+    cur[kind] = el;
+    roamerRefs.current.set(id, cur);
+  };
+
+  useEffect(() => {
+    let raf = 0;
+    let last = 0;
+    const clampX = (x) => Math.min(Math.max(x, frame.x0 + 0.4), frame.x0 + frame.w - 0.4);
+    const clampZ = (z) => Math.min(Math.max(z, frame.z0 + 0.4), frame.z0 + frame.h - 0.4);
+    const tick = (now) => {
+      raf = requestAnimationFrame(tick);
+      const dt = last ? Math.min(0.05, Math.max(0.001, (now - last) / 1000)) : 0.016;
+      last = now;
+      // Controlled character: read live pose straight from the rig.
+      const p = poseRef?.current;
+      const s = liveState.current;
+      const activeEl = activeRef.current;
+      if (p && p.floor === floor) {
+        const tx = clampX(p.x);
+        const tz = clampZ(p.z);
+        const th = typeof p.heading === 'number' ? p.heading : 0;
+        if (!s.init || s.floor !== floor) {
+          s.x = tx; s.z = tz; s.heading = th; s.init = true; s.floor = floor;
+        } else if (reducedMotion) {
+          s.x = tx; s.z = tz; s.heading = th;
+        } else {
+          const k = 1 - Math.exp(-12 * dt);
+          s.x += (tx - s.x) * k;
+          s.z += (tz - s.z) * k;
+          let dh = ((th - s.heading + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+          s.heading += dh * k;
+        }
+        if (activeEl) activeEl.setAttribute('points', arrowPoints(s.x, s.z, s.heading, 0.52));
+      } else {
+        s.init = false;
+        if (activeEl) activeEl.setAttribute('points', '');
+      }
+      // Other characters: roamers stream their positions into liveRef.
+      for (const path of roamers || []) {
+        const node = roamerRefs.current.get(path.id);
+        if (!node) continue;
+        const live = liveRef?.current?.get(path.id);
+        const target = live || { x: path.points[0].x, z: path.points[0].z, heading: 0 };
+        const tx = clampX(target.x);
+        const tz = clampZ(target.z);
+        const th = typeof target.heading === 'number' ? target.heading : 0;
+        let rs = roamerState.current.get(path.id);
+        if (!rs) { rs = { x: tx, z: tz, heading: th }; roamerState.current.set(path.id, rs); }
+        if (reducedMotion) {
+          rs.x = tx; rs.z = tz; rs.heading = th;
+        } else {
+          const k = 1 - Math.exp(-9 * dt);
+          rs.x += (tx - rs.x) * k;
+          rs.z += (tz - rs.z) * k;
+          let dh = ((th - rs.heading + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+          rs.heading += dh * k;
+        }
+        if (node.poly) node.poly.setAttribute('points', arrowPoints(rs.x, rs.z, rs.heading, 0.42));
+        if (node.dot) {
+          node.dot.setAttribute('cx', rs.x.toFixed(3));
+          node.dot.setAttribute('cy', rs.z.toFixed(3));
+        }
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [frame, floor, poseRef, liveRef, roamers, reducedMotion]);
+
   return (
     <div className="possession-minimap" aria-label={`Minimap · Floor ${floor}`}>
       <div className="possession-minimap-head">
@@ -110,30 +187,57 @@ export function PossessionMinimap({ world, floor, status, pois }) {
       </div>
       <svg viewBox={`${frame.x0} ${frame.z0} ${frame.w} ${frame.h}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
         <rect x={frame.x0} y={frame.z0} width={frame.w} height={frame.h} rx={0.35} className="mm-frame" />
-        {world.corridor ? (
-          <rect
-            x={world.slab?.x0 ?? frame.x0}
-            y={world.corridor.z0}
-            width={Math.max(0, (world.slab?.x1 ?? frame.x0 + frame.w) - (world.slab?.x0 ?? frame.x0))}
-            height={Math.max(0, world.corridor.z1 - world.corridor.z0)}
-            className="mm-corridor"
-          />
-        ) : null}
-        {rooms.map((room) => {
-          const w = room.x1 - room.x0;
-          const h = room.z1 - room.z0;
-          const corridor = /corridor/i.test(room.name || '');
-          return (
-            <g key={`${room.id || room.name}-${room.x0}`}>
-              <rect x={room.x0} y={room.z0} width={w} height={h} className={corridor ? 'mm-room mm-corridor-room' : 'mm-room'} />
-              {w > 3.2 && h > 2.2 ? (
-                <text x={(room.x0 + room.x1) / 2} y={(room.z0 + room.z1) / 2 + 0.22} className="mm-label">
-                  {(room.name || '').split(' ')[0]}
-                </text>
-              ) : null}
-            </g>
-          );
-        })}
+        {world.openPlan ? (
+          <>
+            {world.slab ? (
+              <rect
+                x={world.slab.x0 + 0.12}
+                y={world.slab.z0 + 0.12}
+                width={Math.max(0.2, world.slab.x1 - world.slab.x0 - 0.24)}
+                height={Math.max(0.2, world.slab.z1 - world.slab.z0 - 0.24)}
+                rx={0.3}
+                className="mm-open-floor"
+              />
+            ) : null}
+            {rooms.map((room) => (
+              <text
+                key={`z-${room.id || room.name}`}
+                x={(room.x0 + room.x1) / 2}
+                y={(room.z0 + room.z1) / 2 + 0.22}
+                className="mm-zone-label"
+              >
+                {room.name || ''}
+              </text>
+            ))}
+          </>
+        ) : (
+          <>
+            {world.corridor ? (
+              <rect
+                x={world.slab?.x0 ?? frame.x0}
+                y={world.corridor.z0}
+                width={Math.max(0, (world.slab?.x1 ?? frame.x0 + frame.w) - (world.slab?.x0 ?? frame.x0))}
+                height={Math.max(0, world.corridor.z1 - world.corridor.z0)}
+                className="mm-corridor"
+              />
+            ) : null}
+            {rooms.map((room) => {
+              const w = room.x1 - room.x0;
+              const h = room.z1 - room.z0;
+              const corridor = /corridor/i.test(room.name || '');
+              return (
+                <g key={`${room.id || room.name}-${room.x0}`}>
+                  <rect x={room.x0} y={room.z0} width={w} height={h} className={corridor ? 'mm-room mm-corridor-room' : 'mm-room'} />
+                  {w > 3.2 && h > 2.2 ? (
+                    <text x={(room.x0 + room.x1) / 2} y={(room.z0 + room.z1) / 2 + 0.22} className="mm-label">
+                      {(room.name || '').split(' ')[0]}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            })}
+          </>
+        )}
         {(world.stairs || []).map((s) => (
           <g key={s.id}>
             <circle cx={s.x} cy={s.z} r={0.42} className={s.dir === 'up' ? 'mm-stair mm-stair-up' : 'mm-stair mm-stair-down'} />
@@ -152,6 +256,9 @@ export function PossessionMinimap({ world, floor, status, pois }) {
             <text x={world.gate.x} y={world.gate.z + 0.22} className="mm-marker">G</text>
           </g>
         ) : null}
+        {(ambientSeats || []).map((s) => (
+          <circle key={`a-${s.id}`} cx={s.x} cy={s.z} r={0.19} className="mm-ambient" />
+        ))}
         {(pois || []).map((p) => (
           <circle
             key={p.id}
@@ -161,10 +268,23 @@ export function PossessionMinimap({ world, floor, status, pois }) {
             className={p.isGuide ? 'mm-poi mm-poi-guide' : 'mm-poi'}
           />
         ))}
-        <polygon
-          points={`${tip[0]},${tip[1]} ${left[0]},${left[1]} ${right[0]},${right[1]}`}
-          className="mm-active"
-        />
+        {(roamers || []).map((r) => (
+          <g key={`r-${r.id}`}>
+            <circle
+              ref={(el) => setRoamerNode(r.id, 'dot', el)}
+              cx={r.points[0].x}
+              cy={r.points[0].z}
+              r={0.2}
+              className="mm-roamer-dot"
+            />
+            <polygon
+              ref={(el) => setRoamerNode(r.id, 'poly', el)}
+              points={arrowPoints(r.points[0].x, r.points[0].z, 0, 0.42)}
+              className="mm-roamer"
+            />
+          </g>
+        ))}
+        <polygon ref={activeRef} points="" className="mm-active" />
       </svg>
     </div>
   );
@@ -173,7 +293,7 @@ export function PossessionMinimap({ world, floor, status, pois }) {
 export default function PossessionHud({
   activeChar, status, floorNumbers, floor, camMode, arrange, selectedLabel, controlsOpen,
   toggleControls, switchOpen, toggleSwitch, closeSwitch, switchQuery, setSwitchQuery,
-  characters, hint, hover, fullscreen, inputRef, world, pois,
+  characters, hint, hover, fullscreen, inputRef, world, pois, poseRef, liveRef, roamers, ambientSeats, reducedMotion,
   onCycleCam, onSit, onInteract, onToggleArrange, onResetLayout, onSwitchTo, onOpenAgent,
   onReturnGuide, onExit, onFloorChange, onToggleFullscreen,
 }) {
@@ -279,7 +399,7 @@ export default function PossessionHud({
       ) : null}
 
       {controlsOpen ? (
-        <aside className="possession-panel possession-controls" aria-label="Possession controls">
+        <aside className="possession-panel possession-panel--controls possession-controls" aria-label="Possession controls">
           <div className="possession-panel-head">
             <div>
               <strong>Controls</strong>
@@ -328,7 +448,7 @@ export default function PossessionHud({
       ) : null}
 
       {switchOpen ? (
-        <aside className="possession-panel possession-switcher" aria-label="Switch character">
+        <aside className="possession-panel possession-panel--switcher possession-switcher" aria-label="Switch character">
           <div className="possession-panel-head">
             <div>
               <strong>Switch character</strong>
@@ -365,7 +485,17 @@ export default function PossessionHud({
         </aside>
       ) : null}
 
-      <PossessionMinimap world={world} floor={floor} status={status} pois={pois} />
+      <PossessionMinimap
+        world={world}
+        floor={floor}
+        status={status}
+        pois={pois}
+        poseRef={poseRef}
+        liveRef={liveRef}
+        roamers={roamers}
+        ambientSeats={ambientSeats}
+        reducedMotion={reducedMotion}
+      />
 
       <Joystick inputRef={inputRef} />
 

@@ -616,6 +616,8 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 .mm-room { fill: rgba(124, 108, 246, .13); stroke: rgba(167, 139, 250, .34); stroke-width: .045; }
 .mm-corridor-room { fill: rgba(56, 189, 248, .10); stroke: rgba(125, 211, 252, .28); }
 .mm-corridor { fill: rgba(56, 189, 248, .10); }
+.mm-open-floor { fill: rgba(124, 108, 246, .08); stroke: rgba(148, 163, 184, .22); stroke-width: .045; stroke-dasharray: .35 .25; }
+.mm-zone-label { fill: #7c8aa3; font-size: .58px; font-weight: 600; letter-spacing: .06px; text-anchor: middle; pointer-events: none; }
 .mm-label { fill: #94a3b8; font-size: .62px; font-weight: 600; text-anchor: middle; pointer-events: none; }
 .mm-stair { stroke-width: .06; }
 .mm-stair-up { fill: #fbbf24; stroke: #b45309; }
@@ -632,4 +634,54 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
   .possession-minimap-head span { font-size: 8.5px; }
   .possession-minimap svg { height: 80px; }
   .mm-label { font-size: .5px; }
+}
+
+/* Live minimap markers */
+.mm-ambient { fill: rgba(148, 163, 184, .55); }
+.mm-roamer { fill: #34d399; stroke: #065f46; stroke-width: .05; }
+.mm-roamer-dot { fill: #34d399; opacity: .4; }
+
+/* ── Motion polish: possession overlay, panels, minimap, veil ─────────── */
+@keyframes poss-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes poss-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes poss-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes poss-pop-center { from { opacity: 0; transform: translate(-50%, 8px) scale(.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes poss-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes poss-tip-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes poss-veil { from { opacity: .55; } to { opacity: 0; } }
+@keyframes poss-minimap-in { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes office-stage-in { from { opacity: 0; } to { opacity: 1; } }
+
+.possession-overlay { animation: poss-fade-in .28s ease-out both; }
+.possession-stage canvas { animation: office-stage-in .45s ease-out both; }
+.possession-veil {
+  position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  background: radial-gradient(circle at 50% 46%, rgba(124, 108, 246, .22), rgba(6, 11, 21, .78));
+  animation: poss-veil .55s ease-out both;
+}
+.possession-top { animation: poss-fade-in .38s ease-out both; }
+.possession-desktop-hint { animation: poss-fade-in .6s ease-out both; }
+.possession-minimap { animation: poss-minimap-in .42s cubic-bezier(.22, .9, .3, 1) both; }
+.possession-panel { animation: poss-pop .22s cubic-bezier(.22, .9, .3, 1) both; transform-origin: top left; }
+.possession-switcher { transform-origin: top right; }
+.possession-toast { animation: poss-toast-in .22s ease-out both; }
+.possession-tooltip, .office-tip { animation: poss-tip-in .14s ease-out both; }
+.possession-arrange-bar { animation: poss-pop-center .22s ease-out both; }
+.possession-chip, .possession-ctrl, .possession-switch-row, .possession-icon-btn, .possession-btn,
+.possession-touch-btn, .possession-panel-close, .possession-search, .office-stage {
+  transition: border-color .16s ease, background .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.possession-chip:active, .possession-icon-btn:active, .possession-btn:active,
+.possession-touch-btn:active, .possession-ctrl:active, .possession-panel-close:active { transform: scale(.97); }
+
+@media (prefers-reduced-motion: reduce) {
+  .possession-overlay, .possession-stage canvas, .possession-top, .possession-minimap, .possession-panel,
+  .possession-toast, .possession-tooltip, .possession-arrange-bar, .possession-desktop-hint, .office-tip {
+    animation: none !important;
+  }
+  .possession-veil { display: none; }
+  .possession-chip, .possession-ctrl, .possession-switch-row, .possession-icon-btn, .possession-btn,
+  .possession-touch-btn, .possession-panel-close, .possession-search, .office-stage { transition: none !important; }
+  .possession-chip:active, .possession-icon-btn:active, .possession-btn:active,
+  .possession-touch-btn:active, .possession-ctrl:active, .possession-panel-close:active { transform: none; }
 }

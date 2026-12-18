@@ -25,6 +25,10 @@ const MAT = {
   leafDark: new THREE.MeshStandardMaterial({ color: '#226046', roughness: 0.9 }),
   blue: new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.35, metalness: 0.3 }),
   amber: new THREE.MeshStandardMaterial({ color: '#fbbf24', roughness: 0.35, metalness: 0.3, emissive: '#92400e', emissiveIntensity: 0.35 }),
+  glass: new THREE.MeshStandardMaterial({
+    color: '#9cc6e3', roughness: 0.12, metalness: 0.45, transparent: true, opacity: 0.3, depthWrite: false,
+  }),
+  rug: new THREE.MeshStandardMaterial({ color: '#6f5f72', roughness: 0.95 }),
 };
 
 const box = (args, pos, mat) => ({ geom: 'box', args, pos, mat });
@@ -80,6 +84,62 @@ const PROC_PARTS = {
   rack: [box([0.62, 1.9, 0.86], [0, 0.95, 0], MAT.metal), box([0.5, 0.06, 0.7], [0, 1.2, 0.2], MAT.screen), box([0.5, 0.06, 0.7], [0, 0.8, 0.2], MAT.screen)],
   crate: [box([0.95, 0.85, 0.9], [0, 0.425, 0], MAT.woodDark), box([1.0, 0.07, 0.95], [0, 0.86, 0], MAT.wood)],
   cabinet: [box([0.5, 1.9, 1.4], [0, 0.95, 0], MAT.frame), box([0.52, 0.05, 1.2], [0, 0.65, 0], MAT.metal), box([0.52, 0.05, 1.2], [0, 1.3, 0], MAT.metal)],
+  desk: [
+    box([1.52, 0.07, 0.78], [0, 0.76, 0], MAT.wood),
+    box([0.08, 0.74, 0.62], [-0.62, 0.37, 0], MAT.metal),
+    box([0.08, 0.74, 0.62], [0.62, 0.37, 0], MAT.metal),
+    box([1.2, 0.36, 0.04], [0, 0.52, -0.32], MAT.metal),
+  ],
+  chair: [
+    box([0.52, 0.08, 0.5], [0, 0.46, 0], MAT.chair),
+    box([0.5, 0.5, 0.07], [0, 0.78, -0.24], MAT.chair),
+    cyl([0.05, 0.05, 0.42, 8], [0, 0.23, 0], MAT.metal),
+    cyl([0.26, 0.26, 0.05, 10], [0, 0.03, 0], MAT.metal),
+  ],
+  monitor: [
+    box([0.54, 0.34, 0.05], [0, 0.34, 0], MAT.dark),
+    box([0.46, 0.26, 0.02], [0, 0.34, 0.036], MAT.screen),
+    box([0.07, 0.2, 0.07], [0, 0.1, 0], MAT.dark),
+    box([0.3, 0.03, 0.2], [0, 0.015, 0], MAT.dark),
+  ],
+  meeting_table: [
+    box([3.2, 0.09, 1.3], [0, 0.76, 0], MAT.wood),
+    box([0.1, 0.74, 0.9], [-1.25, 0.37, 0], MAT.metal),
+    box([0.1, 0.74, 0.9], [1.25, 0.37, 0], MAT.metal),
+  ],
+  high_table: [
+    box([1.4, 0.08, 0.7], [0, 1.02, 0], MAT.wood),
+    box([0.07, 1.0, 0.6], [-0.55, 0.5, 0], MAT.metal),
+    box([0.07, 1.0, 0.6], [0.55, 0.5, 0], MAT.metal),
+    box([1.15, 0.05, 0.05], [0, 0.28, 0], MAT.metal),
+  ],
+  desk_exec: [
+    box([2.0, 0.09, 0.95], [0, 0.76, 0], MAT.woodDark),
+    box([0.12, 0.74, 0.9], [-0.9, 0.37, 0], MAT.woodDark),
+    box([0.12, 0.74, 0.9], [0.9, 0.37, 0], MAT.woodDark),
+  ],
+  reception_desk: [
+    box([2.8, 0.1, 0.9], [0, 1.0, 0], MAT.wood),
+    box([2.8, 0.92, 0.09], [0, 0.5, -0.4], MAT.woodDark),
+    box([2.6, 0.06, 0.75], [0, 0.35, 0], MAT.metal),
+  ],
+  directory_sign: [
+    box([0.8, 0.6, 0.06], [0, 0, 0], MAT.frame),
+    box([0.72, 0.5, 0.02], [0, 0, 0.04], MAT.white),
+  ],
+  wall_display: [
+    box([1.7, 1.0, 0.06], [0, 0, 0], MAT.frame),
+    box([1.58, 0.88, 0.02], [0, 0, 0.04], MAT.screen),
+  ],
+  glass_panel: [
+    box([2.2, 2.05, 0.06], [0, 1.05, 0], MAT.glass),
+    box([2.24, 0.08, 0.09], [0, 2.09, 0], MAT.frame),
+    box([2.24, 0.06, 0.09], [0, 0.04, 0], MAT.frame),
+  ],
+  rug: [
+    box([3.0, 0.02, 2.0], [0, 0.012, 0], MAT.rug),
+    box([2.9, 0.01, 1.9], [0, 0.025, 0], MAT.woodDark),
+  ],
 };
 
 function partGeometry(part) {
