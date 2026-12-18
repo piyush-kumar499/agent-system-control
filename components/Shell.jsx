@@ -1,61 +1,124 @@
 'use client';
 
-import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { clearToken, getToken } from '@/lib/api';
 
-const links = [
-  { href: '/', label: 'Office' },
-  { href: '/overview', label: 'Overview' },
-  { href: '/agents', label: 'Agents' },
-  { href: '/work', label: 'Work assignment' },
-  { href: '/approvals', label: 'Approvals' },
-  { href: '/activity', label: 'Activity' },
-  { href: '/settings', label: 'Settings' },
+/*
+ * Navigation is deliberately plain <a href>.
+ *
+ * The old shell used next/link. When a page hit a hydration mismatch the client
+ * router stopped navigating and the URL never changed, which is exactly the
+ * "sidebar does nothing" symptom. A document navigation cannot be cancelled by
+ * a client render, so the sidebar always works.
+ */
+
+const GROUPS = [
+  {
+    label: 'Company',
+    items: [
+      { href: '/', label: 'Dashboard', icon: 'grid' },
+      { href: '/ceo', label: 'CEO', icon: 'crown' },
+      { href: '/manager', label: 'Manager', icon: 'users' },
+      { href: '/teams', label: 'Teams', icon: 'layers' },
+      { href: '/office', label: 'Office', icon: 'building' },
+    ],
+  },
+  {
+    label: 'Work',
+    items: [
+      { href: '/agents', label: 'Agents', icon: 'user' },
+      { href: '/activity', label: 'Activity', icon: 'pulse' },
+      { href: '/owner', label: 'Approvals', icon: 'check' },
+      { href: '/inbox', label: 'Owner inbox', icon: 'mail' },
+    ],
+  },
+  {
+    label: 'Setup',
+    items: [
+      { href: '/providers', label: 'Providers & models', icon: 'key' },
+      { href: '/settings', label: 'Settings', icon: 'sliders' },
+    ],
+  },
 ];
 
-export default function Shell({ children }) {
-  const pathname = usePathname();
-  const router = useRouter();
+const ICONS = {
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  crown: 'M3 8l4 9h10l4-9-6 4-4-7-4 7z',
+  users: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M16 11a3 3 0 1 0 0-6M22 20c0-3-2-4.6-4-5',
+  layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 18l9 5 9-5',
+  building: 'M4 21V4h9v17M13 9h7v12M7 8h3M7 12h3M7 16h3M16 13h1M16 17h1',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6',
+  pulse: 'M3 12h4l2-7 4 14 2-7h6',
+  check: 'M4 12l5 5L20 6',
+  mail: 'M3 6h18v12H3zM3 7l9 7 9-7',
+  key: 'M15 4a4 4 0 1 1-3.2 6.4L4 18v2h3v-2h2v-2h2l1.6-1.6A4 4 0 0 1 15 4z',
+  sliders: 'M4 7h10M18 7h2M4 17h4M12 17h8M15 4v6M9 14v6',
+};
+
+function Icon({ name }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" width="17" height="17">
+      <path d={ICONS[name] || ICONS.grid} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export default function Shell({ children, pathname: givenPath }) {
+  const [pathname, setPathname] = useState(givenPath || '');
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (!getToken()) router.replace('/login');
-  }, [pathname, router]);
+    setPathname(window.location.pathname || '/');
+    setReady(true);
+    if (!getToken()) window.location.replace('/login');
+  }, []);
+
+  const isActive = (href) =>
+    href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">
+        <a className="brand" href="/">
           <span className="brand-mark">E</span>
-          <div>
-            <strong>Agent Control</strong>
-            <span>Edulari · private</span>
-          </div>
-        </div>
-        <nav>
-          {links.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className={pathname === link.href ? 'nav-link active' : 'nav-link'}
-            >
-              {link.label}
-            </Link>
+          <span className="brand-text">
+            <strong>Edulari</strong>
+            <small>Agent company</small>
+          </span>
+        </a>
+
+        <nav className="nav">
+          {GROUPS.map((group) => (
+            <div className="nav-group" key={group.label}>
+              <span className="nav-group-label">{group.label}</span>
+              {group.items.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className={`nav-link${isActive(item.href) ? ' is-active' : ''}`}
+                  aria-current={isActive(item.href) ? 'page' : undefined}
+                >
+                  <Icon name={item.icon} />
+                  <span>{item.label}</span>
+                </a>
+              ))}
+            </div>
           ))}
         </nav>
+
         <button
           type="button"
-          className="logout"
+          className="sidebar-signout"
           onClick={() => {
             clearToken();
-            router.replace('/login');
+            window.location.replace('/login');
           }}
         >
           Sign out
         </button>
       </aside>
-      <main className="main">{children}</main>
+
+      <main className="main">{ready ? children : null}</main>
     </div>
   );
 }
