@@ -10,7 +10,8 @@ import { STATE_LABELS } from '@/lib/office';
 import { mapRealRooms } from './Office3D';
 import PossessionHud from './PossessionHud';
 import PossessionScene from './PossessionScene';
-import { buildRoamerPaths } from './possessionCrowd';
+import { createAgentSim, meetingSpots } from './possessionSim';
+import { planPath } from './possessionNav';
 import { computeBlockersByFloor, computeBoot } from './possessionBoot';
 import {
   applyOverrides, blockersFor, buildWorlds, findFreeNear, persistLayoutStore, persistParkedStore,
@@ -81,12 +82,19 @@ export default function Possession({
   const [hint, setHint] = useState('');
   const [hover, setHover] = useState(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapDest, setMapDest] = useState(null);
+  const [mapPath, setMapPath] = useState(null);
+  const [mapWalk, setMapWalk] = useState(false);
+  const [meetingKey, setMeetingKey] = useState(null);
+  const [exterior, setExterior] = useState(false);
+  const walkCmdRef = useRef({ active: false, path: [], idx: 0 });
 
   const rootRef = useRef(null);
   const poseRef = useRef({
     x: boot.spawn.x, z: boot.spawn.z, floor: boot.floor, heading: boot.spawn.heading, seatedItemId: null,
   });
-  // Live positions of proc roamers (written each frame; read by the minimap).
+  // Live poses of the ambient population (written each frame; read by the minimap).
   const liveRef = useRef(new Map());
   const inputRef = useRef({
     keys: new Set(), joy: { x: 0, y: 0 }, look: { dx: 0, dy: 0 }, cmd: { sit: 0, interact: 0 },
@@ -147,31 +155,42 @@ export default function Possession({
     return s;
   }, [world, activeId, parkedIds]);
 
-  const ambientExclude = useMemo(() => {
-    const s = new Set(parkedIds);
-    if (activeId && activeId !== 'guide') s.add(activeId);
-    return s;
-  }, [parkedIds, activeId]);
-
-  const roamers = useMemo(
-    () => (shell === 'proc' ? buildRoamerPaths(world, world.seats, ambientExclude) : []),
-    [shell, world, ambientExclude],
+  // One independent behaviour scheduler per floor; it replaces the old shared
+  // roamer paths so every character owns its own pose, chair and animation.
+  const sim = useMemo(
+    () => createAgentSim({
+      world,
+      agents,
+      activeId,
+      plan: (from, to) => planPath(world, blockers, from, to),
+    }),
+    // Rebuild when the floor, layout or control target changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [world, agents, activeId, layoutStore],
   );
+  useEffect(() => () => { liveRef.current.clear(); }, []);
 
+  // Real-shell attendees are static GLB seats; procedural floors stream live
+  // poses through liveRef instead, so only the real shell needs ambient dots.
   const ambientSeats = useMemo(() => {
     if (shell !== 'proc') return [];
-    const skip = new Set(ambientExclude);
-    for (const r of roamers) skip.add(r.id);
-    const seen = new Set();
     const out = [];
+    const seen = new Set();
     for (const seat of world.seats || []) {
-      const id = seat.agentId;
-      if (!id || skip.has(id) || seen.has(id)) continue;
-      seen.add(id);
-      out.push({ id, x: seat.x, z: seat.z });
+      if (!seat.agentId || seen.has(seat.agentId)) continue;
+      if (seat.agentId === activeId || parkedIds.has(seat.agentId)) continue;
+      seen.add(seat.agentId);
+      out.push({ id: seat.agentId, x: seat.x, z: seat.z });
     }
     return out;
-  }, [shell, world, ambientExclude, roamers]);
+  }, [shell, world, activeId, parkedIds]);
+
+  const meetSpots = useMemo(() => meetingSpots(world), [world]);
+
+  const agentIds = useMemo(
+    () => [...sim.state.values()].filter((st) => st.agent).map((st) => st.id),
+    [sim],
+  );
 
   const minimapPois = useMemo(() => {
     const out = [];
@@ -270,6 +289,107 @@ export default function Possession({
   }, []);
 
   const closeSwitch = useCallback(() => setSwitchOpen(false), []);
+
+  /* ── Map: pick a destination, plan a route, walk it ─────────────────── */
+
+  const stopWalk = useCallback((quiet) => {
+    if (walkCmdRef.current) {
+      walkCmdRef.current.active = false;
+      walkCmdRef.current.path = [];
+      walkCmdRef.current.idx = 0;
+    }
+    setMapWalk(false);
+    if (!quiet) setHint('Stopped');
+  }, []);
+
+  const clearRoute = useCallback(() => {
+    stopWalk(true);
+    setMapDest(null);
+    setMapPath(null);
+  }, [stopWalk]);
+
+  const onMapPick = useCallback((pt) => {
+    if (!pt) return;
+    const pose = poseRef.current;
+    const from = pose && pose.floor === world.floor ? { x: pose.x, z: pose.z } : { x: spawn.x, z: spawn.z };
+    const route = planPath(world, blockers, from, pt)
+      || planPath(world, blockers, from, { x: pt.x, z: pt.z });
+    if (!route || !route.length) {
+      showHint('That spot is blocked — pick an open area');
+      return;
+    }
+    stopWalk(true);
+    setMapDest({ x: pt.x, z: pt.z });
+    setMapPath(route);
+  }, [world, blockers, poseRef, spawn, showHint, stopWalk]);
+
+  const startWalk = useCallback(() => {
+    if (!mapPath || !mapPath.length) return;
+    if (status.seated) queue('sit');
+    const cmd = walkCmdRef.current;
+    cmd.active = true;
+    cmd.path = mapPath.map((p) => ({ x: p.x, z: p.z }));
+    cmd.idx = 0;
+    setMapWalk(true);
+    setMapOpen(false);
+    inputRef.current.keys.clear();
+    inputRef.current.joy = { x: 0, y: 0 };
+    setHint('Walking to your destination');
+  }, [mapPath, status.seated, queue]);
+
+  const onArrive = useCallback((reason) => {
+    walkCmdRef.current.active = false;
+    setMapWalk(false);
+    if (reason === 'done') {
+      setMapPath(null);
+      setMapDest(null);
+      setHint('Arrived');
+    } else if (reason === 'blocked') {
+      setHint('Path blocked — pick another spot');
+      setMapPath(null);
+      setMapDest(null);
+    } else if (reason === 'manual') {
+      setMapDest(null);
+      setMapPath(null);
+    }
+  }, []);
+
+  /* ── Meeting dispatch: everyone walks to the meeting room ───────────── */
+
+  const meetings = useMemo(() => {
+    const out = [];
+    if (meetSpots.board) out.push({ key: 'board', label: 'Meeting', roomName: meetSpots.board.room.name || 'Board room', spot: meetSpots.board });
+    if (meetSpots.discussion) out.push({ key: 'discussion', label: 'Discussion', roomName: meetSpots.discussion.room.name || 'Discussion room', spot: meetSpots.discussion });
+    if (meetSpots.gather) out.push({ key: 'gather', label: 'Gather', roomName: meetSpots.gather.room.name || 'Lounge', spot: meetSpots.gather });
+    return out;
+  }, [meetSpots]);
+
+  const callMeeting = useCallback((key) => {
+    const entry = meetings.find((m) => m.key === key);
+    if (!entry) return;
+    if (meetingKey === key) { setHint(`${entry.roomName} in progress`); return; }
+    if (meetingKey) sim.endMeeting();
+    const spot = entry.spot;
+    const res = sim.dispatch({
+      roomId: spot.room.id,
+      chairIds: spot.chairIds,
+      label: spot.label,
+      standIds: [],
+    });
+    setMeetingKey(key);
+    setMapOpen(false);
+    setSwitchOpen(false);
+    setControlsOpen(false);
+    showHint(res.queued
+      ? `${res.label} · ${res.queued} on the way to ${entry.roomName}`
+      : `No free seats in ${entry.roomName}`);
+  }, [meetings, meetingKey, sim, showHint]);
+
+  const endMeeting = useCallback(() => {
+    const n = sim.endMeeting();
+    setMeetingKey(null);
+    showHint(n ? `${n} returning to their desks` : 'Meeting ended');
+  }, [sim, showHint]);
 
   const switchTo = useCallback((id) => {
     if (!id) return;
@@ -567,8 +687,11 @@ export default function Possession({
           onHover={setHover}
           occupiedChairs={occupiedChairs}
           onStairs={handleStairs}
-          roamers={roamers}
+          sim={sim}
           liveRef={liveRef}
+          walkCmdRef={walkCmdRef}
+          onArrive={onArrive}
+          exterior={exterior}
         />
       </div>
       <PossessionHud
@@ -596,7 +719,6 @@ export default function Possession({
         pois={minimapPois}
         poseRef={poseRef}
         liveRef={liveRef}
-        roamers={roamers}
         ambientSeats={ambientSeats}
         reducedMotion={reducedMotion}
         onSit={() => queue('sit')}
@@ -609,6 +731,21 @@ export default function Possession({
         onExit={exitPossession}
         onFloorChange={goToFloor}
         onToggleFullscreen={toggleFullscreen}
+        agentIds={agentIds}
+        mapOpen={mapOpen}
+        setMapOpen={setMapOpen}
+        mapDest={mapDest}
+        mapPath={mapPath}
+        mapWalk={mapWalk}
+        onMapPick={onMapPick}
+        onMapStart={startWalk}
+        onMapStop={() => stopWalk(false)}
+        meetings={meetings}
+        meetingActive={meetingKey}
+        onMeeting={callMeeting}
+        onMeetingEnd={endMeeting}
+        exterior={exterior}
+        onToggleExterior={() => setExterior((v) => !v)}
       />
     </div>
   );

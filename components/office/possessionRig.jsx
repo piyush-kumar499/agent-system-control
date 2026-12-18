@@ -25,7 +25,7 @@ function seatedEyeHeight(item) {
 
 export default function PlayerRig({
   rt, floor, world, itemsMap, blockers, bounds, inputRef, camMode, arrange, baseY, spawn,
-  onStatus, onHint, poseRef, occupiedChairs, onStairs, reducedMotion,
+  onStatus, onHint, poseRef, occupiedChairs, onStairs, reducedMotion, walkCmdRef, onArrive,
 }) {
   const occupiedRef = useRef(occupiedChairs);
   occupiedRef.current = occupiedChairs;
@@ -48,6 +48,11 @@ export default function PlayerRig({
   camModeRef.current = camMode;
   const onStairsRef = useRef(onStairs);
   onStairsRef.current = onStairs;
+  const walkCmd = useRef(null);
+  walkCmd.current = walkCmdRef;
+  const arriveRef = useRef(onArrive);
+  arriveRef.current = onArrive;
+
   const reducedMotionRef = useRef(reducedMotion);
   reducedMotionRef.current = reducedMotion;
   const firstCam = useRef(true);
@@ -308,7 +313,70 @@ export default function PlayerRig({
 
     if (st.turnTimer > 0) st.turnTimer = Math.max(0, st.turnTimer - dt);
 
-    if (canMove) {
+    // Any manual input hands control straight back to the player.
+    const auto = walkCmd.current;
+    const autoOn = Boolean(auto && auto.active);
+    if (autoOn && mag > 0.06) {
+      auto.active = false;
+      arriveRef.current?.('manual');
+    }
+
+    if (autoOn && walkCmd.current.active && !climbing && !arrangeRef.current) {
+      const cmd = walkCmd.current;
+      if (st.seatedItemId) standUpInternal(true);
+      const path = cmd.path || [];
+      let target = path[cmd.idx];
+      // Skip waypoints we have already reached.
+      while (target && Math.hypot(target.x - st.x, target.z - st.z) < 0.22) {
+        cmd.idx += 1;
+        target = path[cmd.idx];
+      }
+      if (!target) {
+        cmd.active = false;
+        st.moving = false;
+        st.running = false;
+        st.speed = 0;
+        arriveRef.current?.('done');
+      } else {
+        const dx = target.x - st.x;
+        const dz = target.z - st.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        const dirX = dx / dist;
+        const dirZ = dz / dist;
+        const speed = 2.9;
+        const targetHeading = Math.atan2(dirX, dirZ);
+        st.heading = dampAngle(st.heading, targetHeading, 10, dt);
+        // Ease the camera round behind the walker, like manual forward walking.
+        if (!reducedMotionRef.current) {
+          st.camYaw = dampAngle(st.camYaw, st.heading, 1.7, dt);
+        } else {
+          st.camYaw = st.heading;
+        }
+        const step = Math.min(dist, speed * dt);
+        const nx = st.x + dirX * step;
+        const nz = st.z + dirZ * step;
+        let moved = false;
+        if (!blockedAt(nx, st.z)) { st.x = nx; moved = true; }
+        if (!blockedAt(st.x, nz)) { st.z = nz; moved = true; }
+        if (!moved) {
+          cmd.active = false;
+          st.moving = false;
+          st.speed = 0;
+          arriveRef.current?.('blocked');
+        } else if (Math.hypot(target.x - st.x, target.z - st.z) < 0.22) {
+          cmd.idx += 1;
+          if (cmd.idx >= path.length) {
+            cmd.active = false;
+            st.moving = false;
+            st.speed = 0;
+            arriveRef.current?.('done');
+          }
+        }
+        st.moving = true;
+        st.running = false;
+        st.speed = speed;
+      }
+    } else if (canMove) {
       const norm = Math.max(1, mag);
       const nf = f / norm;
       const nr = rr / norm;
@@ -342,7 +410,7 @@ export default function PlayerRig({
       st.moving = true;
       st.running = false;
       st.speed = 1.6;
-    } else if (!arrangeRef.current && !st.seatedItemId) {
+    } else if (!arrangeRef.current && !st.seatedItemId && !walkCmdRef.current?.active) {
       const zone = stairsAt(st.x, st.z);
       if (zone) {
         st.climbUntil = now + 900;

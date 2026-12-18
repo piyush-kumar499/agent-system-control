@@ -100,20 +100,28 @@ function arrowPoints(x, z, heading, r) {
 }
 
 export function PossessionMinimap({
-  world, floor, status, pois, poseRef, liveRef, roamers, ambientSeats, reducedMotion,
+  world, floor, status, pois, poseRef, liveRef, agentIds, ambientSeats, reducedMotion,
+  path, dest, onPick, expanded, big, onExpand,
 }) {
   const frame = useMemo(() => minimapFrame(world), [world]);
   const activeRef = useRef();
   const roamerRefs = useRef(new Map());
   const liveState = useRef({ x: 0, z: 0, heading: 0, init: false, floor: null });
   const roamerState = useRef(new Map());
+  const pathRef = useRef();
+  const livePos = useRef({ x: 0, z: 0 });
   const rooms = world.roomsInfo || [];
+  const pathValue = useRef(path);
 
   const setRoamerNode = (id, kind, el) => {
     const cur = roamerRefs.current.get(id) || {};
     cur[kind] = el;
     roamerRefs.current.set(id, cur);
   };
+
+  useEffect(() => {
+    pathValue.current = path;
+  }, [path]);
 
   useEffect(() => {
     let raf = 0;
@@ -124,7 +132,6 @@ export function PossessionMinimap({
       raf = requestAnimationFrame(tick);
       const dt = last ? Math.min(0.05, Math.max(0.001, (now - last) / 1000)) : 0.016;
       last = now;
-      // Controlled character: read live pose straight from the rig.
       const p = poseRef?.current;
       const s = liveState.current;
       const activeEl = activeRef.current;
@@ -143,49 +150,104 @@ export function PossessionMinimap({
           let dh = ((th - s.heading + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
           s.heading += dh * k;
         }
-        if (activeEl) activeEl.setAttribute('points', arrowPoints(s.x, s.z, s.heading, 0.52));
+        livePos.current = { x: s.x, z: s.z };
+        if (activeEl) activeEl.setAttribute('points', arrowPoints(s.x, s.z, s.heading, big ? 0.62 : 0.52));
       } else {
         s.init = false;
         if (activeEl) activeEl.setAttribute('points', '');
       }
-      // Other characters: roamers stream their positions into liveRef.
-      for (const path of roamers || []) {
-        const node = roamerRefs.current.get(path.id);
+      // Path preview: current position, then the planned waypoints.
+      const route = pathValue.current;
+      if (pathRef.current) {
+        if (route && route.length) {
+          const pts = [livePos.current, ...route].map((pt) => `${pt.x.toFixed(3)},${pt.z.toFixed(3)}`).join(' ');
+          pathRef.current.setAttribute('points', pts);
+        } else {
+          pathRef.current.setAttribute('points', '');
+        }
+      }
+      // Other characters stream their live poses into liveRef each frame.
+      for (const id of agentIds || []) {
+        const node = roamerRefs.current.get(id);
         if (!node) continue;
-        const live = liveRef?.current?.get(path.id);
-        const target = live || { x: path.points[0].x, z: path.points[0].z, heading: 0 };
-        const tx = clampX(target.x);
-        const tz = clampZ(target.z);
-        const th = typeof target.heading === 'number' ? target.heading : 0;
-        let rs = roamerState.current.get(path.id);
-        if (!rs) { rs = { x: tx, z: tz, heading: th }; roamerState.current.set(path.id, rs); }
+        const live = liveRef?.current?.get(id);
+        if (!live) {
+          if (node.poly) node.poly.setAttribute('points', '');
+          if (node.dot) node.dot.setAttribute('r', 0);
+          continue;
+        }
+        const tx = clampX(live.x);
+        const tz = clampZ(live.z);
+        const th = typeof live.heading === 'number' ? live.heading : 0;
+        let rs = roamerState.current.get(id);
+        if (!rs) { rs = { x: tx, z: tz, heading: th }; roamerState.current.set(id, rs); }
         if (reducedMotion) {
           rs.x = tx; rs.z = tz; rs.heading = th;
         } else {
-          const k = 1 - Math.exp(-9 * dt);
+          const k = 1 - Math.exp(-10 * dt);
           rs.x += (tx - rs.x) * k;
           rs.z += (tz - rs.z) * k;
           let dh = ((th - rs.heading + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
           rs.heading += dh * k;
         }
-        if (node.poly) node.poly.setAttribute('points', arrowPoints(rs.x, rs.z, rs.heading, 0.42));
+        if (node.poly) {
+          node.poly.setAttribute('points', arrowPoints(rs.x, rs.z, rs.heading, big ? 0.46 : 0.4));
+          node.poly.setAttribute('transform', '');
+        }
         if (node.dot) {
           node.dot.setAttribute('cx', rs.x.toFixed(3));
           node.dot.setAttribute('cy', rs.z.toFixed(3));
+          node.dot.setAttribute('r', big ? 0.24 : 0.2);
         }
       }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [frame, floor, poseRef, liveRef, roamers, reducedMotion]);
+  }, [frame, floor, poseRef, liveRef, agentIds, reducedMotion, big]);
+
+  const svgRef = useRef();
+  const pickAt = (e) => {
+    if (!onPick || !svgRef.current) return;
+    const svg = svgRef.current;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return;
+    const local = pt.matrixTransform(ctm.inverse());
+    onPick({ x: local.x, z: local.y });
+  };
 
   return (
-    <div className="possession-minimap" aria-label={`Minimap · Floor ${floor}`}>
+    <div
+      className={`possession-minimap${big ? ' is-expanded' : ''}${onExpand ? ' is-openable' : ''}`}
+      aria-label={`Minimap · Floor ${floor}`}
+      onClick={onExpand ? (e) => { if (!e.target.closest('.possession-map-btn')) onExpand(); } : undefined}
+    >
       <div className="possession-minimap-head">
         <strong>Floor {floor}</strong>
         <span>{status?.loc || 'Office'}</span>
+        {onExpand ? (
+          <button
+            type="button"
+            className="possession-map-btn"
+            aria-label={expanded ? 'Close map' : 'Expand map'}
+            title={expanded ? 'Close map' : 'Expand map'}
+            onClick={onExpand}
+          >
+            {expanded ? '⤡' : '⤢'}
+          </button>
+        ) : null}
       </div>
-      <svg viewBox={`${frame.x0} ${frame.z0} ${frame.w} ${frame.h}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <svg
+        ref={svgRef}
+        viewBox={`${frame.x0} ${frame.z0} ${frame.w} ${frame.h}`}
+        preserveAspectRatio="xMidYMid meet"
+        className={onPick ? 'is-pickable' : ''}
+        onClick={pickAt}
+        role={onPick ? 'button' : undefined}
+        aria-label={onPick ? 'Choose a destination on the floor map' : undefined}
+      >
         <rect x={frame.x0} y={frame.z0} width={frame.w} height={frame.h} rx={0.35} className="mm-frame" />
         {world.openPlan ? (
           <>
@@ -257,7 +319,7 @@ export function PossessionMinimap({
           </g>
         ) : null}
         {(ambientSeats || []).map((s) => (
-          <circle key={`a-${s.id}`} cx={s.x} cy={s.z} r={0.19} className="mm-ambient" />
+          <circle key={`a-${s.id}`} cx={s.x} cy={s.z} r={0.17} className="mm-ambient" />
         ))}
         {(pois || []).map((p) => (
           <circle
@@ -268,22 +330,29 @@ export function PossessionMinimap({
             className={p.isGuide ? 'mm-poi mm-poi-guide' : 'mm-poi'}
           />
         ))}
-        {(roamers || []).map((r) => (
-          <g key={`r-${r.id}`}>
+        {(agentIds || []).map((id) => (
+          <g key={`r-${id}`}>
             <circle
-              ref={(el) => setRoamerNode(r.id, 'dot', el)}
-              cx={r.points[0].x}
-              cy={r.points[0].z}
-              r={0.2}
+              ref={(el) => setRoamerNode(id, 'dot', el)}
+              cx={frame.x0 + frame.w / 2}
+              cy={frame.z0 + frame.h / 2}
+              r={0}
               className="mm-roamer-dot"
             />
             <polygon
-              ref={(el) => setRoamerNode(r.id, 'poly', el)}
-              points={arrowPoints(r.points[0].x, r.points[0].z, 0, 0.42)}
+              ref={(el) => setRoamerNode(id, 'poly', el)}
+              points=""
               className="mm-roamer"
             />
           </g>
         ))}
+        {dest ? (
+          <g className="mm-dest" aria-hidden="true">
+            <circle cx={dest.x} cy={dest.z} r={0.36} className="mm-dest-ring" />
+            <circle cx={dest.x} cy={dest.z} r={0.13} className="mm-dest-dot" />
+          </g>
+        ) : null}
+        <polyline ref={pathRef} points="" className="mm-path" />
         <polygon ref={activeRef} points="" className="mm-active" />
       </svg>
     </div>
@@ -293,9 +362,11 @@ export function PossessionMinimap({
 export default function PossessionHud({
   activeChar, status, floorNumbers, floor, camMode, arrange, selectedLabel, controlsOpen,
   toggleControls, switchOpen, toggleSwitch, closeSwitch, switchQuery, setSwitchQuery,
-  characters, hint, hover, fullscreen, inputRef, world, pois, poseRef, liveRef, roamers, ambientSeats, reducedMotion,
+  characters, hint, hover, fullscreen, inputRef, world, pois, poseRef, liveRef, agentIds, ambientSeats, reducedMotion,
   onCycleCam, onSit, onInteract, onToggleArrange, onResetLayout, onSwitchTo, onOpenAgent,
   onReturnGuide, onExit, onFloorChange, onToggleFullscreen,
+  mapOpen, setMapOpen, mapDest, mapPath, mapWalk, onMapPick, onMapStart, onMapStop,
+  meetings, meetingActive, onMeeting, onMeetingEnd, exterior, onToggleExterior,
 }) {
   const isGuide = Boolean(activeChar?.isGuide);
   const camLabel = CAM_LABELS[camMode] || camMode;
@@ -340,11 +411,42 @@ export default function PossessionHud({
               {floorNumbers.map((n) => <option key={n} value={n}>Floor {n}</option>)}
             </select>
           </label>
+          {meetings ? (
+            <div className="possession-meetings" role="group" aria-label="Call people together">
+              {meetings.map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  className={`possession-btn possession-btn--meet${meetingActive === m.key ? ' is-active' : ''}`}
+                  aria-label={`${m.label} (gather agents)`}
+                  title={`${m.label} · walk everyone to ${m.roomName}`}
+                  onClick={() => onMeeting(m.key)}
+                >
+                  {m.label}
+                </button>
+              ))}
+              {meetingActive ? (
+                <button type="button" className="possession-btn possession-btn--end" aria-label="End meeting" onClick={onMeetingEnd}>
+                  End
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {isGuide ? (
             <button type="button" className="possession-btn possession-btn--gold" aria-label="Return guide to gate" onClick={onReturnGuide}>
               Return guide to gate
             </button>
           ) : null}
+          <button
+            type="button"
+            className={`possession-icon-btn${exterior ? ' is-active' : ''}`}
+            aria-label={exterior ? 'Hide building exterior' : 'Show building exterior'}
+            aria-pressed={Boolean(exterior)}
+            title={exterior ? 'Showing the full building · click for inside view' : 'Show the full building exterior'}
+            onClick={onToggleExterior}
+          >
+            {exterior ? 'Building' : 'Inside'}
+          </button>
           <button
             type="button"
             className={`possession-icon-btn${switchOpen ? ' is-active' : ''}`}
@@ -492,16 +594,91 @@ export default function PossessionHud({
         pois={pois}
         poseRef={poseRef}
         liveRef={liveRef}
-        roamers={roamers}
+        agentIds={agentIds}
         ambientSeats={ambientSeats}
         reducedMotion={reducedMotion}
+        path={mapPath}
+        dest={mapDest}
+        expanded={mapOpen}
+        onExpand={() => setMapOpen((v) => !v)}
       />
+
+      {mapOpen ? (
+        <div
+          className="possession-map-backdrop"
+          role="presentation"
+          onClick={(e) => { if (e.target === e.currentTarget) setMapOpen(false); }}
+        >
+          <section className="possession-map-panel" aria-label={`Floor ${floor} map`}>
+            <header className="possession-map-head">
+              <div>
+                <strong>Floor {floor} map</strong>
+                <span>{status.loc || 'Office'} · click any open spot to plan a walk</span>
+              </div>
+              <button type="button" className="possession-panel-close" aria-label="Close map" onClick={() => setMapOpen(false)}>×</button>
+            </header>
+            <div className="possession-map-body">
+              <PossessionMinimap
+                world={world}
+                floor={floor}
+                status={status}
+                pois={pois}
+                poseRef={poseRef}
+                liveRef={liveRef}
+                agentIds={agentIds}
+                ambientSeats={ambientSeats}
+                reducedMotion={reducedMotion}
+                path={mapPath}
+                dest={mapDest}
+                onPick={onMapPick}
+                big
+              />
+              <aside className="possession-map-side">
+                <div className="possession-map-legend">
+                  <span><i className="lg lg-active" /> You</span>
+                  <span><i className="lg lg-agent" /> Agents</span>
+                  <span><i className="lg lg-ambient" /> At desks</span>
+                  <span><i className="lg lg-stair" /> Stairs</span>
+                  <span><i className="lg lg-lift" /> Lift</span>
+                  <span><i className="lg lg-path" /> Route</span>
+                </div>
+                <p className="possession-map-note">
+                  {mapDest
+                    ? 'Destination selected. Start to walk the route, or pick another spot.'
+                    : 'No destination yet — walking stays manual (WASD / joystick).'}
+                </p>
+                <div className="possession-map-actions">
+                  <button
+                    type="button"
+                    className="possession-btn possession-btn--start"
+                    aria-label="Start walking the path"
+                    disabled={!mapDest || mapWalk}
+                    onClick={onMapStart}
+                  >
+                    {mapWalk ? 'Walking…' : 'Start'}
+                  </button>
+                  <button
+                    type="button"
+                    className="possession-btn possession-btn--stop"
+                    aria-label="Stop walking"
+                    disabled={!mapWalk}
+                    onClick={onMapStop}
+                  >
+                    Stop
+                  </button>
+                </div>
+              </aside>
+            </div>
+          </section>
+        </div>
+      ) : null}
 
       <Joystick inputRef={inputRef} />
 
       <div className="possession-touch-actions" role="group" aria-label="Touch actions">
         <button type="button" className="possession-touch-btn" aria-label="Touch sit or stand" onClick={onSit}>{status.seated ? 'Stand' : 'Sit'}</button>
         <button type="button" className="possession-touch-btn" aria-label="Touch interact" onClick={onInteract}>Interact</button>
+        <button type="button" className="possession-touch-btn" aria-label="Touch open map" onClick={() => setMapOpen(true)}>Map</button>
         <button type="button" className="possession-touch-btn" aria-label="Touch cycle view" onClick={onCycleCam}>View</button>
         <button type="button" className={`possession-touch-btn${arrange ? ' is-active' : ''}`} aria-label="Touch arrange" onClick={onToggleArrange}>Arrange</button>
         <button type="button" className="possession-touch-btn" aria-label="Touch switch" onClick={toggleSwitch}>Switch</button>

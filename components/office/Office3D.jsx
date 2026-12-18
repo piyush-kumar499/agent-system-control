@@ -1469,6 +1469,13 @@ const CameraRig = forwardRef(function CameraRig(
     reset() {
       startTween(presetRef.current, 0.65);
     },
+    company() {
+      const st = stateRef.current;
+      startTween(
+        computePreset(st.mode, 'company', st.floor, st.floorCount, null, st.compactCount),
+        0.85,
+      );
+    },
   }));
 
   return (
@@ -1672,17 +1679,27 @@ function buildFacadeParts(dims, levels) {
   box(parts.roofUnit, Math.min(5.2, w * 0.18), 1.25, Math.min(3.2, d * 0.2), cx - w * 0.22, totalH + 0.92, cz - d * 0.16);
   box(parts.roofUnit, Math.min(4.2, w * 0.15), 1.0, Math.min(2.8, d * 0.18), cx + w * 0.2, totalH + 0.8, cz - d * 0.1);
   box(parts.wood, Math.min(7.5, w * 0.26), 0.14, Math.min(4.6, d * 0.3), cx + w * 0.03, totalH + 0.37, cz + d * 0.2);
-  // Lobby entrance on the front centre
+  // Lobby entrance: a recessed premium portal with two glazed leaves, bronze
+  // stiles, a mullion, pull handles and a threshold instead of a blank slab.
   const entX = cx;
-  box(parts.glass, 3.6, 2.7, 0.14, entX, 1.55, z1 + 0.12);
-  box(parts.frame, 3.9, 0.22, 0.3, entX, 2.98, z1 + 0.14);
-  box(parts.frame, 0.18, 2.9, 0.24, entX - 1.95, 1.6, z1 + 0.14);
-  box(parts.frame, 0.18, 2.9, 0.24, entX + 1.95, 1.6, z1 + 0.14);
-  box(parts.wood, 6.0, 0.16, 1.7, entX, 3.18, z1 + 0.85);
-  box(parts.concrete, 6.2, 0.22, 1.76, entX, 3.33, z1 + 0.85);
-  box(parts.concrete, 0.26, 3.2, 0.26, entX - 2.65, 1.62, z1 + 1.55);
-  box(parts.concrete, 0.26, 3.2, 0.26, entX + 2.65, 1.62, z1 + 1.55);
-  box(parts.concreteDark, 6.8, 0.16, 0.9, entX, 0.08, z1 + 0.45);
+  const ez = z1 + 0.06;
+  box(parts.concreteDark, 5.4, 0.34, 1.5, entX, 0.17, ez + 0.62);      // threshold/step
+  box(parts.frame, 4.6, 0.28, 0.5, entX, 3.06, ez + 0.2);              // head lintel
+  box(parts.concrete, 5.1, 0.5, 0.9, entX, 3.34, ez + 0.42);           // canopy fascia
+  box(parts.wood, 5.1, 0.12, 2.3, entX, 3.62, ez + 1.0);               // canopy soffit
+  box(parts.concrete, 0.34, 3.06, 0.44, entX - 2.28, 1.53, ez + 0.16); // left jamb
+  box(parts.concrete, 0.34, 3.06, 0.44, entX + 2.28, 1.53, ez + 0.16); // right jamb
+  box(parts.frame, 0.12, 2.86, 0.2, entX, 1.43, ez + 0.06);            // centre mullion
+  for (const side of [-1, 1]) {
+    const lx = entX + side * 1.08;
+    box(parts.glass, 1.02, 2.6, 0.08, lx, 1.42, ez);                   // glazed leaf
+    box(parts.frame, 0.07, 2.62, 0.14, lx - 0.53, 1.42, ez + 0.02);    // hinge stile
+    box(parts.frame, 0.07, 2.62, 0.14, lx + 0.53, 1.42, ez + 0.02);    // meeting stile
+    box(parts.frame, 1.1, 0.09, 0.15, lx, 2.72, ez + 0.02);            // top rail
+    box(parts.frame, 1.1, 0.13, 0.15, lx, 0.14, ez + 0.02);            // bottom rail
+    box(parts.wood, 0.05, 0.9, 0.09, lx - side * 0.36, 1.24, ez + 0.1); // pull handle
+  }
+  box(parts.wood, 0.9, 0.16, 0.34, entX, 3.9, ez + 0.5);               // signage band
   return parts;
 }
 
@@ -1717,12 +1734,14 @@ function FacadeInstances({ mat, items, shadow }) {
   );
 }
 
-function CondoFacade({ mode, floorCount, compactCount, floorDist, openPlan = false }) {
+export function CondoFacade({
+  mode, floorCount, compactCount, floorDist, openPlan = false, always = false,
+  strength = 1, dimsOverride = null,
+}) {
   const group = useRef();
-  const camera = useThree((s) => s.camera);
-  const controls = useThree((s) => s.controls);
   const levels = Math.max(1, floorCount || 1);
   const dims = useMemo(() => {
+    if (dimsOverride) return dimsOverride;
     if (mode === 'real') return { cx: 0.5, cz: -0.3, w: 35.8, d: 26.2 };
     if (compactCount > 0) {
       const half = (compactCount * RW + (compactCount - 1) * 0.16) / 2;
@@ -1734,21 +1753,25 @@ function CondoFacade({ mode, floorCount, compactCount, floorDist, openPlan = fal
       return { cx: 0, cz: (z0 + z1) / 2, w, d: z1 - z0 };
     }
     return { cx: 0, cz: 0, w: PROC_W + 1.0, d: PROC_D + 1.2 };
-  }, [mode, compactCount, openPlan]);
+  }, [mode, compactCount, openPlan, dimsOverride]);
   const parts = useMemo(() => buildFacadeParts(dims, levels), [dims, levels]);
+
+  // Explicit on/off: the shell is either there or it is not — no distance pops.
+  // `always=false` means the pre-facade (inside HQ) view, faded out smoothly.
+  const kCur = useRef(always ? 1 : 0);
 
   useEffect(() => () => { FACADE_VIS.k = 0; }, []);
 
   useFrame(() => {
     const g = group.current;
     if (!g) return;
-    const target = controls?.target;
-    const dist = target ? camera.position.distanceTo(target) : camera.position.length();
-    const ref = Math.max(4, floorDist || 30);
-    const raw = clamp((dist / ref - 0.78) / 0.22, 0, 1);
-    const k = raw * raw * (3 - 2 * raw);
+    const want = always
+      ? clamp(typeof strength === 'number' ? strength : (strength?.current ?? 1), 0, 1)
+      : 0;
+    kCur.current += (want - kCur.current) * 0.16;
+    const k = kCur.current < 0.004 ? 0 : clamp(kCur.current, 0, 1);
     FACADE_VIS.k = k;
-    g.visible = k > 0.02;
+    g.visible = k > 0.01;
     for (const key of Object.keys(FACADE_MATS)) {
       const m = FACADE_MATS[key];
       m.opacity = (m.userData.baseOpacity ?? 1) * k;
@@ -2714,11 +2737,16 @@ const Office3D = forwardRef(function Office3D(
     [showReal, selectedFloor, floors.length, facadeCompact],
   );
 
+  const [shellAlways, setShellAlways] = useState(false);
+  // Exposed on the imperative api so the parent can pin the full building shell;
+  // keeping it here means it survives the apiRef replacement below.
   const api = useMemo(() => ({
     dolly: (factor) => cameraRef.current?.dolly(factor),
     rotate: (delta) => cameraRef.current?.rotate(delta),
     top: () => cameraRef.current?.top(),
     reset: () => cameraRef.current?.reset(),
+    company: () => cameraRef.current?.company(),
+    shellAlways: setShellAlways,
   }), []);
   useImperativeHandle(ref, () => api, [api]);
   useEffect(() => {
@@ -2863,6 +2891,7 @@ const Office3D = forwardRef(function Office3D(
               compactCount={showReal ? 0 : facadeCompact}
               floorDist={facadeFloorDist}
               openPlan={!showReal && selectedFloor >= 2}
+              always={shellAlways}
             />
           ) : null}
         </Suspense>

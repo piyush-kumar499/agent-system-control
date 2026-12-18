@@ -369,6 +369,7 @@ export function buildRealWorld(mapping, floorCount = 1) {
     stairs,
     stairBlocks,
     roomsInfo: OFFICE_LAYOUT.rooms.map((r) => ({
+      id: r.id,
       x0: r.bounds.x0 - REAL_CENTER[0], x1: r.bounds.x1 - REAL_CENTER[0],
       z0: r.bounds.z0 - REAL_CENTER[2], z1: r.bounds.z1 - REAL_CENTER[2], name: r.name,
     })),

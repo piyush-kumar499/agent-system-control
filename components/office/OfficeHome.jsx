@@ -47,6 +47,7 @@ const HUD_ICONS = {
   right: <><path d="M20 12a8 8 0 1 1-2.6-5.9" /><path d="M20 4.5V9h-4.5" /></>,
   top: <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></>,
   reset: <><path d="M3.5 12a8.5 8.5 0 1 0 2.2-5.7" /><path d="M3.5 4v4.4h4.4" /><circle cx="12" cy="12" r="2" /></>,
+  shell: <><path d="M3 9.5L12 4l9 5.5v9L12 24l-9-5.5z" /><path d="M3 9.5l9 5.5 9-5.5M12 15v9" /></>,
 };
 
 function HudButton({ label, icon, onClick }) {
@@ -77,8 +78,21 @@ export default function OfficeHome() {
   const [shellMode, setShellMode] = useState(null);
   const [sharedRooms, setSharedRooms] = useState([]);
   const [possessing, setPossessing] = useState(null);
+  const [showShell, setShowShell] = useState(false);
   const viewerRef = useRef(null);
   const initialised = useRef(false);
+
+  useEffect(() => {
+    const api = viewerRef.current;
+    if (!api || typeof api.shellAlways !== 'function') return;
+    api.shellAlways(showShell);
+    // Pull back to the whole-building frame when the exterior comes on, and
+    // return to the floor frame when it goes away, so the toggle always reads.
+    if (typeof api.company === 'function') {
+      if (showShell) api.company();
+      else api.reset();
+    }
+  }, [showShell, mode]);
 
   const reduced = useMemo(
     () => (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches),
@@ -362,6 +376,16 @@ export default function OfficeHome() {
                 <HudButton label="Rotate right" icon="right" onClick={() => rotate(Math.PI / 4)} />
                 <HudButton label="Top view" icon="top" onClick={topView} />
                 <HudButton label="Reset view" icon="reset" onClick={resetView} />
+                <button
+                  type="button"
+                  className={`office-tool office-tool--toggle${showShell ? ' is-active' : ''}`}
+                  aria-pressed={showShell}
+                  aria-label={showShell ? 'Hide building exterior' : 'Show building exterior'}
+                  title={showShell ? 'Full building shell on · click to see inside' : 'Show the full building shell'}
+                  onClick={() => setShowShell((v) => !v)}
+                >
+                  Shell
+                </button>
               </div>
               <div className="office-hint">Drag to orbit · right-drag to pan · scroll to zoom</div>
             </>

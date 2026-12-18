@@ -5,14 +5,14 @@
  * floor), moving doors, furniture, ambient characters and the controlled rig.
  */
 import { Suspense, useEffect, useMemo, useRef } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
-import { Grounds, PM, PartitionPanel, BrandBoard, SpriteLabel } from './Office3D';
+import { CondoFacade, Grounds, PM, PartitionPanel, BrandBoard, SpriteLabel } from './Office3D';
 import {
   AmbientSeatGlb, ParkedGlb, ParkedProc, ProcControlledActor, RealControlledActor,
 } from './possessionActors';
-import { ProcCrowd, ProcRoamers, buildRoamerPaths } from './possessionCrowd';
+import { SimCrowd, SimTick } from './possessionCrowd';
 import ItemsLayer from './possessionItems';
 import PlayerRig from './possessionRig';
 import { REAL_CENTER } from './possessionWorld';
@@ -50,6 +50,124 @@ function RealShell() {
     return clone;
   }, [scene]);
   return <primitive object={root} position={[-REAL_CENTER[0], 0, -REAL_CENTER[2]]} />;
+}
+
+/* ── Premium main entrance ───────────────────────────────────────────────
+ * The GLB ships its own door leaves but no frame detail, and they read as a
+ * blank slab up close. This builds the real portal instead: bronze jambs and
+ * transom, two full-height glazed leaves, pull handles, a canopy, a signed
+ * head band and a dark threshold runner. Frames stay raycast-disabled so
+ * characters inside remain clickable through the glass.
+ */
+const ENT = {
+  bronze: { color: '#8a6a3f', roughness: 0.34, metalness: 0.78 },
+  bronzeDark: { color: '#5d4526', roughness: 0.42, metalness: 0.7 },
+  glass: { color: '#b9d9ef', roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.26, depthWrite: false },
+  stone: { color: '#cfc8bb', roughness: 0.86, metalness: 0.04 },
+  runner: { color: '#2f3a4d', roughness: 0.7, metalness: 0.12 },
+  sign: { color: '#f6efe2', roughness: 0.6, emissive: '#f4c47a', emissiveIntensity: 0.22 },
+};
+
+function EntrancePortal({ x, z, rotY = 0, width = 3.4, height = 2.9, canopy = true, leaves = true }) {
+  const jamb = 0.17;
+  const leafW = (width - jamb * 2) / 2 - 0.03;
+  const canW = width + 1.5;
+  return (
+    <group position={[x, 0, z]} rotation={[0, rotY, 0]}>
+      <mesh position={[0, -0.035, 0.42]} receiveShadow raycast={() => null}>
+        <boxGeometry args={[width + 0.9, 0.07, 1.1]} />
+        <meshStandardMaterial {...ENT.runner} />
+      </mesh>
+      <mesh position={[0, 0.012, 0.1]} receiveShadow raycast={() => null}>
+        <boxGeometry args={[width, 0.03, 0.5]} />
+        <meshStandardMaterial {...ENT.stone} />
+      </mesh>
+      {[-1, 1].map((side) => (
+        <group key={side}>
+          <mesh position={[side * (width / 2 - jamb / 2), (height - 0.34) / 2 + 0.18, 0]} castShadow raycast={() => null}>
+            <boxGeometry args={[jamb, height - 0.34, 0.34]} />
+            <meshStandardMaterial {...ENT.bronze} />
+          </mesh>
+          <mesh position={[side * (width / 2 - jamb - 0.1), 1.45, 0.04]} castShadow raycast={() => null}>
+            <boxGeometry args={[0.09, height - 0.62, 0.2]} />
+            <meshStandardMaterial {...ENT.glass} />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, height - 0.16, 0]} castShadow raycast={() => null}>
+        <boxGeometry args={[width, 0.32, 0.36]} />
+        <meshStandardMaterial {...ENT.bronze} />
+      </mesh>
+      <mesh position={[0, height - 0.52, 0.02]} castShadow raycast={() => null}>
+        <boxGeometry args={[width - jamb * 2, 0.09, 0.24]} />
+        <meshStandardMaterial {...ENT.bronzeDark} />
+      </mesh>
+      {leaves ? [0, 1].map((i) => {
+        const cx = (i === 0 ? -1 : 1) * (leafW / 2 + 0.035);
+        return (
+          <group key={i} position={[cx, 0, 0.02]}>
+            <mesh position={[0, 1.16, 0]} raycast={() => null}>
+              <boxGeometry args={[leafW, height - 0.62, 0.05]} />
+              <meshStandardMaterial {...ENT.glass} />
+            </mesh>
+            {[-1, 1].map((s) => (
+              <mesh key={s} position={[s * (leafW / 2 - 0.035), 1.16, 0.01]} castShadow raycast={() => null}>
+                <boxGeometry args={[0.07, height - 0.6, 0.11]} />
+                <meshStandardMaterial {...ENT.bronzeDark} />
+              </mesh>
+            ))}
+            <mesh position={[0, 0.16, 0.01]} castShadow raycast={() => null}>
+              <boxGeometry args={[leafW, 0.3, 0.11]} />
+              <meshStandardMaterial {...ENT.bronzeDark} />
+            </mesh>
+            <mesh position={[0, height - 0.34, 0.01]} castShadow raycast={() => null}>
+              <boxGeometry args={[leafW, 0.07, 0.11]} />
+              <meshStandardMaterial {...ENT.bronzeDark} />
+            </mesh>
+            {/* vertical pull handle, on the meeting stile */}
+            <mesh position={[i === 0 ? leafW / 2 - 0.14 : -leafW / 2 + 0.14, 1.05, 0.13]} castShadow raycast={() => null}>
+              <cylinderGeometry args={[0.028, 0.028, 0.95, 12]} />
+              <meshStandardMaterial color="#c9a15e" roughness={0.3} metalness={0.85} />
+            </mesh>
+            {[0.62, 1.48].map((hy) => (
+              <mesh key={hy} position={[i === 0 ? leafW / 2 - 0.1 : -leafW / 2 + 0.1, hy, 0.07]} raycast={() => null}>
+                <boxGeometry args={[0.11, 0.035, 0.09]} />
+                <meshStandardMaterial {...ENT.bronze} />
+              </mesh>
+            ))}
+          </group>
+        );
+      }) : null}
+      {canopy ? (
+        <group>
+          <mesh position={[0, height + 0.08, 0.86]} castShadow raycast={() => null}>
+            <boxGeometry args={[canW, 0.16, 1.9]} />
+            <meshStandardMaterial {...ENT.stone} />
+          </mesh>
+          <mesh position={[0, height - 0.02, 1.78]} castShadow raycast={() => null}>
+            <boxGeometry args={[canW, 0.1, 0.12]} />
+            <meshStandardMaterial {...ENT.bronze} />
+          </mesh>
+          {[-1, 1].map((s) => (
+            <mesh key={s} position={[s * (canW / 2 - 0.22), height - 0.5, 1.7]} raycast={() => null}>
+              <cylinderGeometry args={[0.02, 0.02, 0.96, 8]} />
+              <meshStandardMaterial {...ENT.bronzeDark} />
+            </mesh>
+          ))}
+          <mesh position={[0, height + 0.42, 0.2]} raycast={() => null}>
+            <boxGeometry args={[canW * 0.62, 0.42, 0.16]} />
+            <meshStandardMaterial {...ENT.sign} />
+          </mesh>
+        </group>
+      ) : null}
+      {[-1, 1].map((s) => (
+        <mesh key={`lamp${s}`} position={[s * (width / 2 + 0.42), 2.5, 0.16]} raycast={() => null}>
+          <boxGeometry args={[0.1, 0.34, 0.12]} />
+          <meshStandardMaterial color="#ffe6b8" emissive="#ffcf87" emissiveIntensity={0.9} />
+        </mesh>
+      ))}
+    </group>
+  );
 }
 
 function GateApron() {
@@ -178,6 +296,18 @@ function Doors({ doors, rt }) {
   return (
     <group>
       {doors.map((d, i) => <Door key={i} door={d} index={i} rt={rt} />)}
+      {/* The procedural floors draw their leaves without a frame; give the main
+          entrance a proper portal so it never reads as a blank slab. */}
+      {doors.map((d, i) => (d.exterior ? (
+        <EntrancePortal
+          key={`ent${i}`}
+          x={d.x}
+          z={d.z + 0.06}
+          width={d.w + 0.75}
+          height={(d.h || 2.2) + 0.72}
+          canopy={false}
+        />
+      ) : null))}
     </group>
   );
 }
@@ -296,13 +426,53 @@ function BrandForWorld({ world }) {
   );
 }
 
+/* Full building exterior around the possessed floor. The shell always exists
+ * (no distance pop-in) but turns to a faint ghost while the camera is inside
+ * the floor box, so an inside-HQ view stays readable. */
+function ShellFacade({ world, floor, expose, baseY }) {
+  const camera = useThree((s) => s.camera);
+  const strength = useRef(1);
+  const dims = useMemo(() => {
+    const b = world.bounds || { x0: -16, x1: 16, z0: -9, z1: 9 };
+    const pad = 0.5;
+    const x0 = b.x0 - pad;
+    const x1 = b.x1 + pad;
+    const z0 = b.z0 - pad;
+    const z1 = b.z1 + pad;
+    return { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 };
+  }, [world]);
+
+  useFrame(() => {
+    const p = camera.position;
+    const inside = p.x > dims.cx - dims.w / 2 && p.x < dims.cx + dims.w / 2
+      && p.z > dims.cz - dims.d / 2 && p.z < dims.cz + dims.d / 2;
+    const want = expose && !inside ? 1 : 0.26;
+    strength.current += (want - strength.current) * 0.12;
+  });
+
+  if (!expose) return null;
+  return (
+    <group position={[0, baseY, 0]}>
+      <CondoFacade
+        mode={world.shell || 'proc'}
+        floorCount={floor || 1}
+        compactCount={world.compactCount || 0}
+        openPlan={Boolean(world.openPlan)}
+        always
+        strength={strength}
+        dimsOverride={dims}
+      />
+    </group>
+  );
+}
+
 /* ── Scene contents ───────────────────────────────────────────────────── */
 
 function SceneContents({
   floor, world, items, blockers, agents, activeChar, spawn, inputRef, rt, poseRef,
   camMode, arrange, selectedId, parkedHere, parkedIds, guidePose, reducedMotion, switchMode,
   onPickCharacter, onSelfClick, onCommitItem, onSelectItem, onStatus, onHint, onHover, occupiedChairs,
-  onStairs, roamers, liveRef,
+  onStairs, sim, liveRef, walkCmdRef, onArrive, exterior,
 }) {
   const baseY = world.baseY || 0;
   const worldShell = world.shell || 'proc';
@@ -313,16 +483,6 @@ function SceneContents({
     if (activeChar?.id && activeChar.id !== 'guide') s.add(activeChar.id);
     return s;
   }, [parkedIds, activeChar]);
-  const roamerFallback = useMemo(
-    () => (worldShell === 'proc' && !roamers ? buildRoamerPaths(world, world.seats, ambientExclude) : []),
-    [worldShell, world, ambientExclude, roamers],
-  );
-  const roamerPaths = roamers || roamerFallback;
-  const crowdExclude = useMemo(() => {
-    const s = new Set(ambientExclude);
-    for (const r of roamerPaths) s.add(r.id);
-    return s;
-  }, [ambientExclude, roamerPaths]);
 
   const seedRef = useRef(false);
   useEffect(() => {
@@ -339,6 +499,7 @@ function SceneContents({
           <Grounds />
           <RealShell />
           <GateApron />
+          <EntrancePortal x={-1.5} z={0.13 - REAL_CENTER[2] + 0.05} width={2.3} height={2.94} />
         </>
       ) : (
         <ProcGround baseY={baseY} />
@@ -346,6 +507,7 @@ function SceneContents({
 
       <group position={[0, baseY, 0]}>
         {worldShell === 'proc' ? <ProcFloorShell world={world} /> : null}
+        <ShellFacade world={world} floor={floor} expose={exterior} baseY={0} />
         <Doors doors={world.doors || []} rt={rt} />
         <ItemsLayer
           world={world}
@@ -411,15 +573,9 @@ function SceneContents({
         })
       ) : (
         <>
-          <ProcCrowd
-            seats={world.seats}
-            baseY={baseY}
-            excludeIds={crowdExclude}
-            switchMode={!arrange}
-            onPick={onPickCharacter}
-          />
-          <ProcRoamers
-            paths={roamerPaths}
+          <SimTick sim={sim} reducedMotion={reducedMotion} />
+          <SimCrowd
+            sim={sim}
             baseY={baseY}
             reducedMotion={reducedMotion}
             switchMode={!arrange}
@@ -473,6 +629,8 @@ function SceneContents({
         occupiedChairs={occupiedChairs}
         onStairs={onStairs}
         reducedMotion={reducedMotion}
+        walkCmdRef={walkCmdRef}
+        onArrive={onArrive}
       />
     </>
   );
