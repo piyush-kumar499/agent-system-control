@@ -2,141 +2,199 @@
 
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
-import { Badge, Card, Field, Page, State } from '@/components/Ui';
-import { api, getToken } from '@/lib/api';
-import { useLoad } from '@/lib/useLoad';
+import { Badge, Card, Field, Notice, Page, State, money, relativeTime, useApi } from '@/components/Ui';
+import { company } from '@/lib/api';
 
 export default function SettingsPage() {
-  const { data, error, loading, reload } = useLoad('/api/settings');
-  const escalations = useLoad('/api/escalations');
-  const [cap, setCap] = useState('');
+  const settings = useApi(() => company.settings(), []);
+  const budget = useApi(() => company.budget(), []);
+  const health = useApi(() => company.edulariHealth(), []);
+
+  const [brief, setBrief] = useState('');
+  const [name, setName] = useState('');
+  const [monthly, setMonthly] = useState('');
+  const [autoPublish, setAutoPublish] = useState('1');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
-  const [dryRun, setDryRun] = useState(null);
-  const [cleanupBusy, setCleanupBusy] = useState(false);
-
-  const runDryRun = async () => {
-    setCleanupBusy(true);
-    try {
-      setDryRun(await api('/api/office/cleanup/dry-run'));
-    } catch (err) {
-      setMessage(err.message);
-    } finally {
-      setCleanupBusy(false);
-    }
-  };
-
-  const downloadBackup = async () => {
-    setCleanupBusy(true);
-    try {
-      const base = (process.env.NEXT_PUBLIC_AGENT_API_URL || 'http://127.0.0.1:4000').replace(/\/$/, '');
-      const response = await fetch(`${base}/api/office/cleanup/backup`, {
-        headers: { authorization: `Bearer ${getToken()}` },
-      });
-      if (!response.ok) throw new Error(`Download failed (${response.status})`);
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `agent-cleanup-${new Date().toISOString().slice(0, 10)}.json`;
-      link.click();
-      URL.revokeObjectURL(url);
-      setMessage('Backup downloaded. Save a copy before running the cleanup.');
-    } catch (err) {
-      setMessage(err.message);
-    } finally {
-      setCleanupBusy(false);
-    }
-  };
-
-  const executeCleanup = async () => {
-    if (!window.confirm('Delete the failed rows listed in the dry run? This cannot be undone. Confirm only after saving the backup.')) return;
-    setCleanupBusy(true);
-    try {
-      const result = await api('/api/office/cleanup/execute', { method: 'POST' });
-      setMessage(`Deleted ${result.deletedWork} work rows and ${result.deletedActivityTied + result.deletedActivityUntied} error entries.`);
-      setDryRun(null);
-    } catch (err) {
-      setMessage(err.message);
-    } finally {
-      setCleanupBusy(false);
-    }
-  };
 
   useEffect(() => {
-    if (data?.globalDailyCapUsd !== undefined) setCap(String(data.globalDailyCapUsd));
-  }, [data]);
+    if (!settings.data) return;
+    setBrief(settings.data.settings.company_brief || '');
+    setName(settings.data.settings.company_name || 'Edulari');
+    setAutoPublish(settings.data.settings.auto_publish || '1');
+    // The month row is authoritative; settings is only the fallback figure.
+    const monthBudget = Number(budget.data?.budgetUsd || 0);
+    const standing = Number(settings.data.settings.monthly_budget_usd || 0);
+    setMonthly(String(monthBudget > 0 ? monthBudget : standing || ''));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.data, budget.data]);
 
-  const save = async (event) => {
-    event.preventDefault();
+  const save = async () => {
     setBusy(true);
     setMessage(null);
     try {
-      await api('/api/settings', {
-        method: 'PATCH',
-        body: { globalDailyCapUsd: Number(cap) },
+      await company.saveSettings({
+        company_brief: brief,
+        company_name: name,
+        auto_publish: autoPublish,
+        budgetUsd: monthly,
       });
-      await reload();
-      setMessage('Global cap saved.');
-    } catch (err) {
-      setMessage(err.message);
+      await Promise.all([settings.reload(), budget.reload()]);
+      setMessage('Saved. The CEO reads the brief on its next cycle.');
+    } catch (error) {
+      setMessage(error.message);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Shell>
-      <Page title="Settings" subtitle="Global guardrails, connection mode and escalations.">
-        <State loading={loading} error={error}>
-          <Card title="Global daily cap (USD)">
-            <form className="inline-form" onSubmit={save}>
-              <Field label="Cap per day across all agents">
-                <input type="number" step="0.01" min="0" value={cap} onChange={(e) => setCap(e.target.value)} />
-              </Field>
-              <button className="btn" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-              {message ? <span className="muted">{message}</span> : null}
-            </form>
-            <p className="muted">Edulari connection: <Badge tone={data?.mode === 'live' ? 'good' : 'warn'}>{data?.mode}</Badge></p>
-          </Card>
+    <Shell pathname="/settings">
+      <Page
+        eyebrow="Setup"
+        title="Settings"
+        subtitle="The company brief is the single source of truth: the CEO reads it before every direction it gives."
+        actions={
+          <button type="button" className="btn" onClick={save} disabled={busy}>
+            {busy ? 'Saving…' : 'Save changes'}
+          </button>
+        }
+      >
+        <State loading={settings.loading} error={settings.error} onRetry={settings.reload}>
+          {settings.data ? (
+            <div className="split">
+              <div>
+                <Card
+                  title="Company brief"
+                  subtitle="Mission, audience, what we sell, and the goal for the month. Written in your words."
+                >
+                  <Field
+                    label="Brief"
+                    hint="The CEO re-reads this every hour. Keep it specific about audience and what counts as a good month."
+                  >
+                    <textarea
+                      rows={10}
+                      value={brief}
+                      onChange={(e) => setBrief(e.target.value)}
+                      placeholder="Edulari sells…"
+                    />
+                  </Field>
+                  <div className="form-grid">
+                    <Field label="Company name">
+                      <input value={name} onChange={(e) => setName(e.target.value)} />
+                    </Field>
+                    <Field label="Monthly budget (USD)" hint="Resets on the 1st of the month, IST.">
+                      <input value={monthly} onChange={(e) => setMonthly(e.target.value)} inputMode="decimal" />
+                    </Field>
+                    <Field label="Auto-publish" hint="On: reviewed work publishes itself. Off: it waits for you.">
+                      <select value={autoPublish} onChange={(e) => setAutoPublish(e.target.value)}>
+                        <option value="1">On — publish after review</option>
+                        <option value="0">Off — hold every draft for me</option>
+                      </select>
+                    </Field>
+                  </div>
+                  <Notice>{message}</Notice>
+                </Card>
 
-          <Card title="Credential policy">
-            <ul className="muted">
-              <li>API keys and SMTP credentials are entered by Piyush through server configuration.</li>
-              <li>Per-agent keys are encrypted at rest and masked here; they are never displayed again.</li>
-              <li>No credential is stored in code, this document or chat.</li>
-            </ul>
-          </Card>
+                <Card title="Publishing target" subtitle="Where approved work lands.">
+                  <div className="kv">
+                    <div>
+                      <span>Mode</span>
+                      <strong>
+                        {health.data?.mode === 'live' ? 'Live Edulari' : health.data?.mode === 'mock' ? 'Simulator' : '—'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Reachable</span>
+                      <strong>{health.data?.ok ? 'Yes' : health.data?.error ? 'No' : 'Checking…'}</strong>
+                    </div>
+                    <div>
+                      <span>Courses visible</span>
+                      <strong>{health.data?.courses ?? '—'}</strong>
+                    </div>
+                  </div>
+                  {health.data?.error ? <p className="error" style={{ fontSize: 12.5 }}>{health.data.error}</p> : null}
+                  <p className="soft" style={{ fontSize: 12.5, marginTop: 12 }}>
+                    Blogs are published directly to the site. Courses are created, filled with sections and lessons, then
+                    published. SEO output is a blog post carrying full meta fields — no separate endpoint.
+                  </p>
+                </Card>
+              </div>
 
-          <Card title="Failed-row cleanup">
-            <p className="muted">Dry run is read-only. Download the backup before deleting anything.</p>
-            <div className="row-actions">
-              <button type="button" className="btn-ghost" disabled={cleanupBusy} onClick={runDryRun}>Run dry run</button>
-              <button type="button" className="btn-ghost" disabled={cleanupBusy} onClick={downloadBackup}>Download backup</button>
-              <button type="button" className="btn-danger" disabled={cleanupBusy || !dryRun} onClick={executeCleanup}>Execute cleanup</button>
+              <div>
+                <Card title="This month" subtitle={`Resets 1st of next month (IST)`}>
+                  {budget.data ? (
+                    <>
+                      <div className={`bar${budget.data.usedPct >= 0.9 ? ' is-warn' : ''}`}>
+                        <i style={{ width: `${Math.min(100, Math.round(budget.data.usedPct * 100))}%` }} />
+                      </div>
+                      <div className="kv" style={{ marginTop: 14 }}>
+                        <div>
+                          <span>Budget</span>
+                          <strong>{money(budget.data.budgetUsd)}</strong>
+                        </div>
+                        <div>
+                          <span>Spent</span>
+                          <strong>{money(budget.data.spentUsd, 4)}</strong>
+                        </div>
+                        <div>
+                          <span>Remaining</span>
+                          <strong>{money(budget.data.remainingUsd)}</strong>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="soft">Loading…</p>
+                  )}
+                </Card>
+
+                <Card title="Your account" subtitle="Owner access. More accounts can be added later.">
+                  <ul className="listing">
+                    <li>
+                      <span className="listing-main">
+                        <strong>Email</strong>
+                        <small>piyushchaurasiya805@gmail.com</small>
+                      </span>
+                      <Badge tone="good">Owner</Badge>
+                    </li>
+                    <li>
+                      <span className="listing-main">
+                        <strong>Password</strong>
+                        <small>Read from the server’s CONTROL_PASSWORD environment variable.</small>
+                      </span>
+                      <Badge tone="neutral">Env</Badge>
+                    </li>
+                  </ul>
+                </Card>
+
+                <Card title="Company clock" subtitle="CEO ↔ Manager runs hourly, plus on any decision.">
+                  <ul className="listing">
+                    <li>
+                      <span className="listing-main">
+                        <strong>Hourly direction</strong>
+                        <small>The CEO writes, the Manager allocates.</small>
+                      </span>
+                      <Badge tone="good">On</Badge>
+                    </li>
+                    <li>
+                      <span className="listing-main">
+                        <strong>Instant on decision</strong>
+                        <small>Approving a proposal re-runs the loop immediately.</small>
+                      </span>
+                      <Badge tone="good">On</Badge>
+                    </li>
+                    <li>
+                      <span className="listing-main">
+                        <strong>Budget caps</strong>
+                        <small>Soft signal — agents keep working and overspend is reported.</small>
+                      </span>
+                      <Badge tone="warn">Soft</Badge>
+                    </li>
+                  </ul>
+                </Card>
+              </div>
             </div>
-            {dryRun ? (
-              <pre className="dry-run">{JSON.stringify(dryRun.counts, null, 2)}</pre>
-            ) : null}
-          </Card>
-
-          <Card title="Escalations to Piyush">
-            <State loading={escalations.loading} error={escalations.error} empty={!escalations.data?.length ? 'No escalations yet.' : null}>
-              <table>
-                <thead><tr><th>When</th><th>Agent</th><th>Kind</th><th>Question</th></tr></thead>
-                <tbody>
-                  {(escalations.data || []).map((row) => (
-                    <tr key={row.id}>
-                      <td className="muted">{row.created_at}</td>
-                      <td className="mono">{row.agent_id}</td>
-                      <td>{row.kind}</td>
-                      <td>{row.question}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </State>
-          </Card>
+          ) : null}
         </State>
       </Page>
     </Shell>

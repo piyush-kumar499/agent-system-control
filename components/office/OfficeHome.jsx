@@ -1,7 +1,6 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Shell from '@/components/Shell';
@@ -339,12 +338,12 @@ export default function OfficeHome() {
         </header>
 
         <div className="office-counters">
-          <Link href="/agents"><span><strong>{counters.agents ?? 0}</strong> agents</span></Link>
+          <a href="/agents"><span><strong>{counters.agents ?? 0}</strong> agents</span></a>
           <span><strong>{counters.working ?? 0}</strong> working now</span>
           <span><strong>{counters.blogsPublished ?? 0}</strong> blogs today</span>
-          <Link href="/approvals"><span><strong>{counters.pendingApprovals ?? 0}</strong> awaiting approval</span></Link>
+          <a href="/owner"><span><strong>{counters.pendingApprovals ?? 0}</strong> awaiting approval</span></a>
           <span><strong>{money(counters.spendToday)}</strong> / {money(counters.globalCap)} spend today</span>
-          <Link href="/activity?level=error"><span><strong>{counters.errors24h ?? 0}</strong> errors / 24h</span></Link>
+          <a href="/activity"><span><strong>{counters.errors24h ?? 0}</strong> errors / 24h</span></a>
         </div>
 
         {actionError ? <p className="error">{actionError.message}</p> : null}
@@ -493,7 +492,7 @@ export default function OfficeHome() {
               ))}
             </div>
             <h2>Shared Brain · Work</h2>
-            <p className="muted">The hub assigns work to departments. Open <Link href="/work">Work assignment</Link> or <Link href="/activity">Activity</Link>.</p>
+            <p className="muted">The hub assigns work to departments. Open <a href="/activity">Activity</a> or <a href="/agents">Agents</a>.</p>
           </section>
 
           <section className="office-panel">
