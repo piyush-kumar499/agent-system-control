@@ -247,6 +247,9 @@ export default function SettingsPage() {
                       <p className="soft" style={{ fontSize: 12, marginTop: 10 }}>
                         Keys at their daily limit are skipped and work rotates to the next provider. Agents with no
                         headroom pause until midnight; nearly finished tasks may borrow spare tokens from idle agents.
+                        {capacity.data.estimated
+                          ? ' ≈ Some counts today are estimated (~4 characters per token) because the provider omitted usage.'
+                          : ''}
                       </p>
                     </>
                   ) : (

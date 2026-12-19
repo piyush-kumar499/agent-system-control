@@ -118,6 +118,7 @@ function ProviderBlock({ provider, cap, onChanged }) {
               </strong>
               <small>
                 {cap.keys.length} key{cap.keys.length === 1 ? '' : 's'} · {cap.openKeys} open
+                {cap.estimated ? ' · includes estimated counts (provider omitted usage)' : ''}
               </small>
             </div>
             {!cap.unlimited ? (
@@ -168,6 +169,12 @@ function ProviderBlock({ provider, cap, onChanged }) {
                     <td className="soft">
                       {tokens(usage?.used || 0)}
                       {usage?.limit ? ` / ${tokens(usage.limit)}` : ''}
+                      {usage?.estimated ? (
+                        <>
+                          {' '}
+                          <Badge tone="neutral">≈ est.</Badge>
+                        </>
+                      ) : null}
                     </td>
                     <td>
                       <span className="key-limit-inline">

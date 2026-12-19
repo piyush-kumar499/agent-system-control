@@ -116,6 +116,7 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
             </span>
             <small>
               {tokens(usage.used)} / {tokens(usage.cap)}
+              {usage.estimated ? ' ≈ est.' : ''}
             </small>
           </div>
           <div className={`cap-bar cap-bar--sm${capPct >= 100 ? ' is-full' : capPct >= 80 ? ' is-warn' : ''}`}>

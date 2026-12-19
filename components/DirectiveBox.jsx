@@ -111,6 +111,12 @@ export default function DirectiveBox() {
               <div className="directive-main">
                 <strong>{directive.title}</strong>
                 {directive.body ? <p>{directive.body}</p> : null}
+                {directive.plan ? (
+                  <div className="directive-plan">
+                    <span>CEO plan</span>
+                    <p>{directive.plan}</p>
+                  </div>
+                ) : null}
                 <div className="directive-meta">
                   <Badge tone={directive.kind === 'policy' ? 'warn' : 'neutral'}>{directive.kind}</Badge>
                   <Badge tone="neutral">→ {directive.target}</Badge>

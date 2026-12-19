@@ -46,6 +46,22 @@
 .directive-main strong { font-size: 13.5px; }
 .directive-main p { margin: 0; font-size: 12.5px; color: var(--ui-muted); line-height: 1.5; }
 .directive-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.directive-plan {
+  margin-top: 6px;
+  padding: 8px 11px;
+  border-left: 3px solid var(--ui-brand);
+  background: rgba(91, 91, 245, 0.05);
+  border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0;
+}
+.directive-plan span {
+  display: block;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-muted);
+  margin-bottom: 3px;
+}
+.directive-plan p { white-space: pre-wrap; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ui-ink-2); }
 
 /* Private lines */
 .talk-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 18px; align-items: start; }
