@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Field, Notice, Page, State, StatusBadge, money, relativeTime, useApi } from '@/components/Ui';
-import { company } from '@/lib/api';
+import { api, company } from '@/lib/api';
 
 export default function ManagerPage() {
   const [tab, setTab] = useState('manager');
@@ -13,9 +13,41 @@ export default function ManagerPage() {
   const teams = useApi(() => company.teams(), []);
   const providers = useApi(() => company.providers(), []);
   const budget = useApi(() => company.budget(), []);
+  const research = useApi(() => api('/api/company/research'), []);
   const [config, setConfig] = useState(null);
   const [saveBusy, setSaveBusy] = useState(false);
+  const [researchBusy, setResearchBusy] = useState(null);
   const [message, setMessage] = useState(null);
+
+  const runScan = async () => {
+    setResearchBusy('scan');
+    setMessage(null);
+    try {
+      const res = await api('/api/company/research/run', { method: 'POST' });
+      setMessage(`Research scan finished: ${res?.added?.length || 0} new topic(s) found.`);
+      await research.reload();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setResearchBusy(null);
+    }
+  };
+
+  const decideResearch = async (id, decision) => {
+    setResearchBusy(`${id}:${decision}`);
+    setMessage(null);
+    try {
+      await api(`/api/company/research/${encodeURIComponent(id)}/decide`, {
+        method: 'POST',
+        body: { decision, decidedBy: 'manager', note: decision === 'approve' ? 'Approved for SEO blog writing' : 'Declined by Manager' },
+      });
+      await research.reload();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setResearchBusy(null);
+    }
+  };
 
   const manager = leaders.data?.manager;
   const submanagers = leaders.data?.submanagers || [];
@@ -108,8 +140,78 @@ export default function ManagerPage() {
             <div className="split">
               <div>
                 {tab === 'manager' ? (
-                  <Card
-                    title="What the Manager is doing"
+                  <>
+                    <Card
+                      title="Internet Research & SEO Blog Approvals"
+                      subtitle="No blog can be written or published without a Manager-approved research brief and SEO quality check."
+                      actions={
+                        <button type="button" className="btn btn-sm" onClick={runScan} disabled={researchBusy === 'scan'}>
+                          {researchBusy === 'scan' ? 'Scanning web…' : 'Scan trending topics'}
+                        </button>
+                      }
+                    >
+                      <State loading={research.loading} error={research.error} onRetry={research.reload}>
+                        {research.data?.items?.length ? (
+                          <div className="table-wrap">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>Researched Topic &amp; Keywords</th>
+                                  <th>Fit</th>
+                                  <th>Status</th>
+                                  <th>Action</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {research.data.items.slice(0, 12).map((item) => (
+                                  <tr key={item.id}>
+                                    <td>
+                                      <strong>{item.topic}</strong>
+                                      <div className="soft" style={{ fontSize: 12, marginTop: 2 }}>
+                                        {item.source}{item.sourceUrl ? <> · <a href={item.sourceUrl} target="_blank" rel="noreferrer">Source</a></> : null} · kw: <em>{item.primaryKeyword}</em>
+                                      </div>
+                                    </td>
+                                    <td><Badge tone={item.fitScore >= 75 ? 'good' : 'neutral'}>{item.fitScore}/100</Badge></td>
+                                    <td><StatusBadge status={item.status} /></td>
+                                    <td>
+                                      {item.status === 'pending_manager' ? (
+                                        <div className="row-actions">
+                                          <button
+                                            type="button"
+                                            className="btn btn-sm"
+                                            disabled={Boolean(researchBusy)}
+                                            onClick={() => decideResearch(item.id, 'approve')}
+                                          >
+                                            Approve
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="btn btn-danger btn-sm"
+                                            disabled={Boolean(researchBusy)}
+                                            onClick={() => decideResearch(item.id, 'reject')}
+                                          >
+                                            Reject
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <span className="soft" style={{ fontSize: 12 }}>{item.managerNote || item.status}</span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <div className="empty">
+                            No research briefs yet. Click <strong>Scan trending topics</strong> to discover educational &amp; skill topics from the web.
+                          </div>
+                        )}
+                      </State>
+                    </Card>
+
+                    <Card
+                      title="What the Manager is doing"
                     subtitle="Assignments handed to the working agents."
                     actions={
                       <button type="button" className="btn btn-quiet btn-sm" onClick={tasks.reload}>
@@ -153,7 +255,8 @@ export default function ManagerPage() {
                         <div className="empty">No assignments yet. Run a cycle from the dashboard.</div>
                       )}
                     </State>
-                  </Card>
+                    </Card>
+                  </>
                 ) : (
                   <Card title={`${teamOf(selected.teamId)?.name || 'Team'} roster`} subtitle={selected.persona}>
                     <ul className="listing">
