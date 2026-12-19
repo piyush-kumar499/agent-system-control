@@ -422,9 +422,13 @@ export default function PlayerRig({
       let dirZ = F.z * nf + R.z * nr;
       const len = Math.hypot(dirX, dirZ) || 1;
       dirX /= len; dirZ /= len;
-      const run = Boolean((keys && (keys.has('ShiftLeft') || keys.has('ShiftRight'))) || Math.hypot(joy.x || 0, joy.y || 0) > 0.92);
-      const analog = (keyF === 0 && keyR === 0) ? Math.min(1, Math.hypot(joy.x || 0, joy.y || 0)) : 1;
-      const speed = (run ? 4.9 : 2.9) * Math.max(0.25, analog);
+      const joyMag = Math.hypot(joy.x || 0, joy.y || 0);
+      const isJoyOnly = keyF === 0 && keyR === 0 && joyMag > 0.06;
+      const run = Boolean(!isJoyOnly && keys && (keys.has('ShiftLeft') || keys.has('ShiftRight')));
+      const analog = isJoyOnly ? Math.min(1, joyMag) : 1;
+      const speed = isJoyOnly
+        ? 1.95 * Math.max(0.28, analog)
+        : (run ? 3.8 : 2.25);
       const targetHeading = Math.atan2(dirX, dirZ);
       const diff = Math.abs(((targetHeading - st.heading + Math.PI) % TAU + TAU) % TAU - Math.PI);
       if (diff > 1.2) st.turnTimer = 0.2;

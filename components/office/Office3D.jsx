@@ -2235,12 +2235,22 @@ function LiteSeat({ seat, base, onAgent, onHover, onHoverOut, allowClick, talkin
   useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime;
     if (body.current) {
-      body.current.position.y = reducedMotion ? 0 : Math.sin(t * 2.2 + phase) * 0.02;
+      body.current.position.y = reducedMotion ? 0 : Math.sin(t * 2.2 + phase) * 0.018;
       body.current.rotation.y = THREE.MathUtils.damp(body.current.rotation.y, talking ? lean * 1.1 : 0, 6, delta);
     }
-    const gesture = talking ? 0.95 + Math.sin(t * 7 + phase) * 0.35 : 0.42;
-    if (armL.current) armL.current.rotation.z = THREE.MathUtils.damp(armL.current.rotation.z, gesture, 6, delta);
-    if (armR.current) armR.current.rotation.z = THREE.MathUtils.damp(armR.current.rotation.z, talking ? 1.15 + Math.cos(t * 7 + phase) * 0.3 : 0.38, 6, delta);
+    const isWorking = agent.state === 'working';
+    const typeBob = reducedMotion ? 0 : Math.sin(t * 9 + phase) * (isWorking ? 0.14 : 0.04);
+    const talkWave = reducedMotion ? 0 : Math.sin(t * 5.2 + phase) * 0.22;
+    // Rotate arms forward/back (X) from the shoulder socket instead of flaring Z outward,
+    // keeping both shoulders and hands firmly attached to the torso at all times.
+    if (armL.current) {
+      armL.current.rotation.x = THREE.MathUtils.damp(armL.current.rotation.x, talking ? 0.72 + talkWave : 0.62 + typeBob, 8, delta);
+      armL.current.rotation.z = THREE.MathUtils.damp(armL.current.rotation.z, talking ? -0.1 : -0.05, 8, delta);
+    }
+    if (armR.current) {
+      armR.current.rotation.x = THREE.MathUtils.damp(armR.current.rotation.x, talking ? 0.76 - talkWave : 0.62 - typeBob, 8, delta);
+      armR.current.rotation.z = THREE.MathUtils.damp(armR.current.rotation.z, talking ? 0.1 : 0.05, 8, delta);
+    }
   });
   return (
     <group>
@@ -2309,20 +2319,28 @@ function LiteSeat({ seat, base, onAgent, onHover, onHoverOut, allowClick, talkin
               <sphereGeometry args={[0.07, 10, 8]} />
             </mesh>
           ) : null}
-          <group ref={armL} position={[-0.205, 1.04, 0.055]} rotation={[0.35, 0, 0.4]}>
-            <mesh position={[0, -0.17, 0]} material={bodyMat} castShadow>
-              <capsuleGeometry args={[0.045, 0.28, 4, 8]} />
+          {/* Connected left arm anchored inside torso shoulder socket */}
+          <group ref={armL} position={[-0.168, 1.07, -0.01]} rotation={[0.62, 0, -0.05]}>
+            <mesh material={bodyMat} castShadow>
+              <sphereGeometry args={[0.058, 10, 10]} />
             </mesh>
-            <mesh position={[0, -0.35, 0.005]} scale={[0.85, 1.05, 0.7]} material={skinMat} castShadow>
-              <sphereGeometry args={[0.045, 10, 8]} />
+            <mesh position={[0, -0.14, 0]} material={bodyMat} castShadow>
+              <capsuleGeometry args={[0.044, 0.22, 4, 8]} />
+            </mesh>
+            <mesh position={[0, -0.295, -0.005]} scale={[0.9, 1.0, 0.85]} material={skinMat} castShadow>
+              <sphereGeometry args={[0.044, 10, 8]} />
             </mesh>
           </group>
-          <group ref={armR} position={[0.205, 1.04, 0.055]} rotation={[0.35, 0, -0.38]}>
-            <mesh position={[0, -0.17, 0]} material={bodyMat} castShadow>
-              <capsuleGeometry args={[0.045, 0.28, 4, 8]} />
+          {/* Connected right arm anchored inside torso shoulder socket */}
+          <group ref={armR} position={[0.168, 1.07, -0.01]} rotation={[0.62, 0, 0.05]}>
+            <mesh material={bodyMat} castShadow>
+              <sphereGeometry args={[0.058, 10, 10]} />
             </mesh>
-            <mesh position={[0, -0.35, 0.005]} scale={[0.85, 1.05, 0.7]} material={skinMat} castShadow>
-              <sphereGeometry args={[0.045, 10, 8]} />
+            <mesh position={[0, -0.14, 0]} material={bodyMat} castShadow>
+              <capsuleGeometry args={[0.044, 0.22, 4, 8]} />
+            </mesh>
+            <mesh position={[0, -0.295, -0.005]} scale={[0.9, 1.0, 0.85]} material={skinMat} castShadow>
+              <sphereGeometry args={[0.044, 10, 8]} />
             </mesh>
           </group>
           <mesh position={[0, 1.005, -0.128]} material={accentMat}>
@@ -2691,6 +2709,224 @@ function SynthFloor({ floorData, floorNo, base, floorCount }) {
   );
 }
 
+function StaffMember({ route, base, seed, propKind, speed = 1.25, reducedMotion }) {
+  const root = useRef();
+  const legL = useRef();
+  const legR = useRef();
+  const armL = useRef();
+  const armR = useRef();
+  const progress = useRef((seed * 0.27) % route.length);
+  const pauseTimer = useRef(0);
+  const bodyMat = PM.bodies[seed % PM.bodies.length];
+  const skinMat = PM.skins[seed % PM.skins.length];
+  const hairMat = PM.hairs[(seed + 2) % PM.hairs.length];
+  const pantsMat = PM.monitor;
+
+  useFrame(({ clock }, delta) => {
+    const g = root.current;
+    if (!g || !route.length) return;
+    const dt = Math.min(delta, 0.05);
+    let walking = false;
+
+    if (!reducedMotion) {
+      if (pauseTimer.current > 0) {
+        pauseTimer.current = Math.max(0, pauseTimer.current - dt);
+      } else {
+        const curIdx = Math.floor(progress.current) % route.length;
+        const nextIdx = (curIdx + 1) % route.length;
+        const a = route[curIdx];
+        const b = route[nextIdx];
+        const segLen = Math.max(0.1, Math.hypot(b[0] - a[0], b[1] - a[1]));
+        const nextProg = progress.current + (speed * dt) / segLen;
+        if (Math.floor(nextProg) !== Math.floor(progress.current)) {
+          progress.current = Math.floor(nextProg) % route.length;
+          // Brief stop as if delivering a document, tablet, or parcel.
+          pauseTimer.current = 1.1 + ((seed % 3) * 0.45);
+        } else {
+          progress.current = nextProg;
+        }
+        walking = pauseTimer.current <= 0;
+        const idx = Math.floor(progress.current) % route.length;
+        const frac = progress.current - Math.floor(progress.current);
+        const p0 = route[idx];
+        const p1 = route[(idx + 1) % route.length];
+        const x = p0[0] + (p1[0] - p0[0]) * frac;
+        const z = p0[1] + (p1[1] - p0[1]) * frac;
+        g.position.set(x, base + (walking ? Math.abs(Math.sin(clock.elapsedTime * 7.5 + seed)) * 0.032 : 0), z);
+        const heading = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]);
+        const curYaw = g.rotation.y;
+        const diff = ((heading - curYaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+        g.rotation.y = curYaw + diff * Math.min(1, dt * 7);
+      }
+    } else {
+      const p0 = route[Math.floor(progress.current) % route.length];
+      g.position.set(p0[0], base, p0[1]);
+    }
+
+    const swing = walking ? Math.sin(clock.elapsedTime * 7.5 + seed) * 0.48 : 0;
+    if (legL.current) legL.current.rotation.x = swing;
+    if (legR.current) legR.current.rotation.x = -swing;
+    // Arms hold the carried item forward cleanly attached at the shoulder sockets.
+    if (armL.current) armL.current.rotation.x = -0.82 + swing * 0.08;
+    if (armR.current) armR.current.rotation.x = -0.82 - swing * 0.08;
+  });
+
+  return (
+    <group ref={root} raycast={NO_RAYCAST}>
+      {/* Legs */}
+      <group ref={legL} position={[-0.085, 0.56, 0]}>
+        <mesh position={[0, -0.26, 0]} material={pantsMat} castShadow>
+          <capsuleGeometry args={[0.055, 0.42, 4, 8]} />
+        </mesh>
+      </group>
+      <group ref={legR} position={[0.085, 0.56, 0]}>
+        <mesh position={[0, -0.26, 0]} material={pantsMat} castShadow>
+          <capsuleGeometry args={[0.055, 0.42, 4, 8]} />
+        </mesh>
+      </group>
+      {/* Torso */}
+      <mesh position={[0, 0.88, 0]} scale={[1, 1, 0.72]} material={bodyMat} castShadow>
+        <cylinderGeometry args={[0.165, 0.135, 0.52, 12]} />
+      </mesh>
+      {/* Neck & Head */}
+      <mesh position={[0, 1.19, 0]} material={skinMat} castShadow>
+        <cylinderGeometry args={[0.045, 0.05, 0.08, 10]} />
+      </mesh>
+      <mesh position={[0, 1.32, 0]} scale={[1, 1.06, 0.96]} material={skinMat} castShadow>
+        <sphereGeometry args={[0.128, 14, 12]} />
+      </mesh>
+      <mesh position={[0, 1.36, -0.01]} material={hairMat} castShadow>
+        <sphereGeometry args={[0.132, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+      </mesh>
+      {/* Connected arms holding prop forward */}
+      <group ref={armL} position={[-0.168, 1.06, 0.01]}>
+        <mesh material={bodyMat} castShadow><sphereGeometry args={[0.052, 8, 8]} /></mesh>
+        <mesh position={[0, -0.14, 0]} material={bodyMat} castShadow><capsuleGeometry args={[0.04, 0.22, 4, 8]} /></mesh>
+        <mesh position={[0, -0.29, 0]} material={skinMat}><sphereGeometry args={[0.04, 8, 8]} /></mesh>
+      </group>
+      <group ref={armR} position={[0.168, 1.06, 0.01]}>
+        <mesh material={bodyMat} castShadow><sphereGeometry args={[0.052, 8, 8]} /></mesh>
+        <mesh position={[0, -0.14, 0]} material={bodyMat} castShadow><capsuleGeometry args={[0.04, 0.22, 4, 8]} /></mesh>
+        <mesh position={[0, -0.29, 0]} material={skinMat}><sphereGeometry args={[0.04, 8, 8]} /></mesh>
+      </group>
+      {/* Carried item (tablet, folder, parcel box, or coffee tray) */}
+      {propKind === 'tablet' ? (
+        <group position={[0, 0.94, 0.28]} rotation={[-0.55, 0, 0]}>
+          <mesh castShadow><boxGeometry args={[0.26, 0.024, 0.19]} /><meshStandardMaterial color="#0f172a" roughness={0.35} metalness={0.5} /></mesh>
+          <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[0.22, 0.15]} /><meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={1.1} /></mesh>
+        </group>
+      ) : propKind === 'folder' ? (
+        <mesh position={[0, 0.94, 0.27]} rotation={[0.15, 0, 0]} castShadow>
+          <boxGeometry args={[0.28, 0.05, 0.22]} />
+          <meshStandardMaterial color="#f59e0b" roughness={0.7} />
+        </mesh>
+      ) : propKind === 'coffee' ? (
+        <group position={[0, 0.92, 0.29]}>
+          <mesh castShadow><boxGeometry args={[0.3, 0.022, 0.2]} /><meshStandardMaterial color="#57534e" roughness={0.6} /></mesh>
+          {[-0.07, 0.07].map((cx) => (
+            <mesh key={cx} position={[cx, 0.06, 0]} castShadow>
+              <cylinderGeometry args={[0.04, 0.032, 0.1, 10]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.5} />
+            </mesh>
+          ))}
+        </group>
+      ) : (
+        <mesh position={[0, 0.95, 0.28]} castShadow>
+          <boxGeometry args={[0.28, 0.22, 0.24]} />
+          <meshStandardMaterial color="#c29563" roughness={0.85} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+/** At least 6 autonomous, non-controllable staff couriers per floor. */
+function OfficeStaff({ base, floorNo, halfW, corridorZ, reducedMotion }) {
+  const routes = useMemo(() => {
+    const xL = -Math.max(4, halfW - 1.6);
+    const xR = Math.max(4, halfW - 1.6);
+    const xM = 0;
+    const zC = corridorZ;
+    return [
+      { route: [[xL, zC - 0.55], [xR, zC - 0.55], [xR, zC + 0.55], [xL, zC + 0.55]], prop: 'tablet', speed: 1.3 },
+      { route: [[xR, zC + 0.6], [xM, zC + 0.6], [xM, zC + 2.1], [xL, zC + 2.1], [xL, zC + 0.6]], prop: 'folder', speed: 1.15 },
+      { route: [[xM - 4.2, zC - 0.6], [xM - 4.2, zC - 2.3], [xM + 4.2, zC - 2.3], [xM + 4.2, zC - 0.6]], prop: 'box', speed: 1.05 },
+      { route: [[xL + 2.4, zC + 0.65], [xR - 2.4, zC + 0.65], [xR - 2.4, zC - 0.65], [xL + 2.4, zC - 0.65]], prop: 'coffee', speed: 1.2 },
+      { route: [[xR - 1.8, zC - 0.5], [xR - 1.8, zC + 1.8], [xM, zC + 1.8], [xM, zC - 0.5]], prop: 'tablet', speed: 1.25 },
+      { route: [[xL + 1.8, zC + 0.5], [xL + 1.8, zC - 1.8], [xM + 3.2, zC - 1.8], [xM + 3.2, zC + 0.5]], prop: 'folder', speed: 1.12 },
+    ];
+  }, [halfW, corridorZ]);
+
+  return (
+    <group>
+      {routes.map((r, i) => (
+        <StaffMember
+          key={`staff-${floorNo}-${i}`}
+          route={r.route}
+          base={base}
+          seed={floorNo * 17 + i * 5 + 3}
+          propKind={r.prop}
+          speed={r.speed}
+          reducedMotion={reducedMotion}
+        />
+      ))}
+    </group>
+  );
+}
+
+/** Grand conference/meeting table & lounge zone inside Floor 1 Executive HQ. */
+function ExecutiveHall({ base, z, slabWidth }) {
+  const tableX = 0;
+  const tableZ = z + 2.95;
+  return (
+    <group>
+      {/* Conference room carpet */}
+      <mesh position={[tableX, base + 0.025, tableZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[Math.min(10.5, slabWidth * 0.44), 4.2]} />
+        <meshStandardMaterial color="#27344d" roughness={0.95} />
+      </mesh>
+      {/* Large mahogany conference table */}
+      <mesh position={[tableX, base + 0.76, tableZ]} castShadow receiveShadow>
+        <boxGeometry args={[5.4, 0.09, 1.85]} />
+        <meshStandardMaterial color="#5e3d28" roughness={0.45} metalness={0.08} />
+      </mesh>
+      {[-2.0, 2.0].map((lx) => (
+        <mesh key={lx} position={[tableX + lx, base + 0.37, tableZ]} castShadow>
+          <boxGeometry args={[0.18, 0.74, 1.2]} />
+          <meshStandardMaterial color="#2c1d14" roughness={0.6} />
+        </mesh>
+      ))}
+      {/* Chairs around conference table */}
+      {[-1.8, -0.6, 0.6, 1.8].map((cx) => (
+        <group key={`conf-c-${cx}`}>
+          <mesh position={[tableX + cx, base + 0.44, tableZ - 1.22]} material={PM.chair} castShadow>
+            <boxGeometry args={[0.48, 0.08, 0.48]} />
+          </mesh>
+          <mesh position={[tableX + cx, base + 0.72, tableZ - 1.42]} material={PM.chair} castShadow>
+            <boxGeometry args={[0.46, 0.52, 0.06]} />
+          </mesh>
+          <mesh position={[tableX + cx, base + 0.44, tableZ + 1.22]} material={PM.chair} castShadow>
+            <boxGeometry args={[0.48, 0.08, 0.48]} />
+          </mesh>
+          <mesh position={[tableX + cx, base + 0.72, tableZ + 1.42]} material={PM.chair} castShadow>
+            <boxGeometry args={[0.46, 0.52, 0.06]} />
+          </mesh>
+        </group>
+      ))}
+      <SpriteLabel
+        title="Executive Meeting Hall"
+        subtitle="Boardroom & briefing space"
+        accent="#fbbf24"
+        position={[tableX, base + 2.35, tableZ]}
+        width={2.9}
+        interior
+      />
+      {/* Executive BrandBoard mounted visibly at the Floor 1 front entrance */}
+      <BrandBoard position={[0, base + 3.4, z + 5.9]} width={7.2} height={3.2} />
+    </group>
+  );
+}
+
 function ProcFloor({
   floorData, floorNo, base, floorCount, view, activeRoomId, reducedMotion, onAgent, onRoom,
   onHover, onHoverOut, allowClick, onCabin, onBrain, pending,
@@ -2698,12 +2934,18 @@ function ProcFloor({
   const rooms = floorData?.rooms || [];
   const compact = rooms.length > 0 && rooms.length <= 3;
   const compactCount = compact ? rooms.length : 0;
-  const openPlan = floorNo >= 2;
+  // Only treat empty upper floors as open-plan studios; floors with assigned
+  // department rooms always render their full room grid, desks, and agents.
+  const openPlan = floorNo >= 2 && rooms.length === 0;
   const corridorZ = compact ? COMPACT_ROW_Z : 0;
   const slabWidth = compact ? rooms.length * RW + (rooms.length - 1) * 0.16 + 0.64 : PROC_W + 0.56;
+  const isExecHall = floorNo === 1 && !emptySafe(rooms);
   let slab;
   if (compact) {
-    if (openPlan) {
+    if (floorNo === 1) {
+      // Extra front terrace space on Floor 1 for the Meeting Hall & BrandBoard.
+      slab = { position: [0, base - 0.15, 3.2], args: [Math.max(slabWidth, 24), 0.3, RD + 6.8 + 0.56] };
+    } else if (openPlan) {
       const z0 = -RD / 2 - 0.26;
       const z1 = COMPACT_FRONT_Z1 + 0.5;
       slab = { position: [0, base - 0.15, (z0 + z1) / 2], args: [slabWidth, 0.3, z1 - z0] };
@@ -2722,19 +2964,20 @@ function ProcFloor({
       {!openPlan ? (
         <>
           <mesh position={[0, base + 0.012, corridorZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-            <planeGeometry args={[slabWidth - 0.2, 2.5]} />
+            <planeGeometry args={[slab.args[0] - 0.2, 2.5]} />
             <primitive object={PM.corridor} attach="material" />
           </mesh>
           <mesh position={[0, base + 0.03, corridorZ + 0.72]}>
-            <boxGeometry args={[slabWidth - 3.4, 0.016, 0.07]} />
+            <boxGeometry args={[slab.args[0] - 3.4, 0.016, 0.07]} />
             <primitive object={PM.corridorLight} attach="material" />
           </mesh>
           <mesh position={[0, base + 0.03, corridorZ - 0.72]}>
-            <boxGeometry args={[slabWidth - 3.4, 0.016, 0.07]} />
+            <boxGeometry args={[slab.args[0] - 3.4, 0.016, 0.07]} />
             <primitive object={PM.corridorLight} attach="material" />
           </mesh>
         </>
       ) : null}
+      {isExecHall ? <ExecutiveHall base={base} z={corridorZ} slabWidth={slab.args[0]} /> : null}
       {openPlan ? (
         <>
           <SynthFloor
@@ -2809,9 +3052,19 @@ function ProcFloor({
           )}
         </>
       )}
+      {/* Autonomous non-controllable office workers carrying tablets/folders/boxes/coffee (6 per floor) */}
+      <OfficeStaff
+        base={base}
+        floorNo={floorNo}
+        halfW={slab.args[0] / 2}
+        corridorZ={corridorZ}
+        reducedMotion={reducedMotion}
+      />
     </group>
   );
 }
+
+function emptySafe(arr) { return !Array.isArray(arr) || arr.length === 0; }
 
 function ProcOffice({
   floors, selectedFloor, view, activeRoomId, reducedMotion, handlers,
@@ -3163,7 +3416,7 @@ const Office3D = forwardRef(function Office3D(
               floorCount={floors.length}
               compactCount={showReal ? 0 : facadeCompact}
               floorDist={facadeFloorDist}
-              openPlan={!showReal && selectedFloor >= 2}
+              openPlan={!showReal && selectedFloor >= 2 && !(floors.find((f) => f.number === selectedFloor)?.rooms?.length)}
               always={shellAlways}
             />
           ) : null}

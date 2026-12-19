@@ -1004,8 +1004,9 @@ td strong { font-weight: 600; }
   border-radius: 999px; padding: 2px 7px; flex: none;
 }
 
-/* Touch controls */
-.possession-joystick, .possession-touch-actions { display: none; }
+/* On-screen joystick & action pad (visible on all devices, toggleable in HUD) */
+.possession-joystick { display: grid; }
+.possession-touch-actions { display: grid; }
 .possession-joystick {
   position: absolute; left: 22px; bottom: 26px; z-index: 7; width: 118px; height: 118px;
   border-radius: 50%; background: rgba(8, 13, 24, .55); border: 1px solid rgba(148, 163, 184, .35);
@@ -1020,8 +1021,8 @@ td strong { font-weight: 600; }
   pointer-events: none;
 }
 .possession-touch-actions {
-  position: absolute; right: 16px; bottom: 24px; z-index: 7; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px; width: min(216px, 46vw);
+  position: absolute; right: 16px; bottom: 24px; z-index: 7; grid-template-columns: repeat(4, auto);
+  gap: 7px; width: auto; max-width: min(360px, 52vw);
 }
 .possession-touch-btn {
   font-family: inherit; font-size: 12px; font-weight: 700; color: #f1f5f9; cursor: pointer;

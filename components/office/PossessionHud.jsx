@@ -392,6 +392,22 @@ export default function PossessionHud({
 }) {
   const isGuide = Boolean(activeChar?.isGuide);
   const camLabel = CAM_LABELS[camMode] || camMode;
+  const [showJoy, setShowJoy] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = window.localStorage.getItem('agent_office_show_joystick');
+    return saved === null ? true : saved === '1';
+  });
+  const toggleJoy = () => {
+    setShowJoy((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') window.localStorage.setItem('agent_office_show_joystick', next ? '1' : '0');
+      if (!next && inputRef?.current?.joy) {
+        inputRef.current.joy.x = 0;
+        inputRef.current.joy.y = 0;
+      }
+      return next;
+    });
+  };
   const filteredChars = characters.filter((c) => {
     const q = switchQuery.trim().toLowerCase();
     if (!q) return true;
@@ -459,6 +475,16 @@ export default function PossessionHud({
               Return guide to gate
             </button>
           ) : null}
+          <button
+            type="button"
+            className={`possession-icon-btn${showJoy ? ' is-active' : ''}`}
+            aria-label={showJoy ? 'Hide joystick' : 'Show joystick'}
+            aria-pressed={showJoy}
+            title={showJoy ? 'Hide on-screen joystick' : 'Show on-screen joystick'}
+            onClick={toggleJoy}
+          >
+            {showJoy ? 'Pad ON' : 'Pad OFF'}
+          </button>
           <button
             type="button"
             className={`possession-icon-btn${exterior ? ' is-active' : ''}`}
@@ -698,17 +724,21 @@ export default function PossessionHud({
         </div>
       ) : null}
 
-      <Joystick inputRef={inputRef} />
+      {showJoy ? (
+        <>
+          <Joystick inputRef={inputRef} />
 
-      <div className="possession-touch-actions" role="group" aria-label="Touch actions">
-        <button type="button" className="possession-touch-btn" aria-label="Touch sit or stand" onClick={onSit}>{status.seated ? 'Stand' : 'Sit'}</button>
-        <button type="button" className="possession-touch-btn" aria-label="Touch interact" onClick={onInteract}>Interact</button>
-        <button type="button" className="possession-touch-btn" aria-label="Touch open map" onClick={() => setMapOpen(true)}>Map</button>
-        <button type="button" className="possession-touch-btn" aria-label="Touch cycle view" onClick={onCycleCam}>View</button>
-        <button type="button" className={`possession-touch-btn${arrange ? ' is-active' : ''}`} aria-label="Touch arrange" onClick={onToggleArrange}>Arrange</button>
-        <button type="button" className="possession-touch-btn" aria-label="Touch switch" onClick={toggleSwitch}>Switch</button>
-        <button type="button" className="possession-touch-btn possession-touch-btn--exit" aria-label="Touch exit" onClick={onExit}>Exit</button>
-      </div>
+          <div className="possession-touch-actions" role="group" aria-label="Touch actions">
+            <button type="button" className="possession-touch-btn" aria-label="Touch sit or stand" onClick={onSit}>{status.seated ? 'Stand' : 'Sit'}</button>
+            <button type="button" className="possession-touch-btn" aria-label="Touch interact" onClick={onInteract}>Interact</button>
+            <button type="button" className="possession-touch-btn" aria-label="Touch open map" onClick={() => setMapOpen(true)}>Map</button>
+            <button type="button" className="possession-touch-btn" aria-label="Touch cycle view" onClick={onCycleCam}>View</button>
+            <button type="button" className={`possession-touch-btn${arrange ? ' is-active' : ''}`} aria-label="Touch arrange" onClick={onToggleArrange}>Arrange</button>
+            <button type="button" className="possession-touch-btn" aria-label="Touch switch" onClick={toggleSwitch}>Switch</button>
+            <button type="button" className="possession-touch-btn possession-touch-btn--exit" aria-label="Touch exit" onClick={onExit}>Exit</button>
+          </div>
+        </>
+      ) : null}
     </>
   );
 }
