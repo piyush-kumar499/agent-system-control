@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Field, Notice, Page, State, money, relativeTime, useApi } from '@/components/Ui';
+import CharterEditor from '@/components/CharterEditor';
 import { company } from '@/lib/api';
 
 export default function SettingsPage() {
@@ -95,6 +96,8 @@ export default function SettingsPage() {
                   </div>
                   <Notice>{message}</Notice>
                 </Card>
+
+                <CharterEditor />
 
                 <Card title="Publishing target" subtitle="Where approved work lands.">
                   <div className="kv">

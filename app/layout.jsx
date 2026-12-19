@@ -1,4 +1,5 @@
 import './globals.css';
+import './management.css';
 
 export const metadata = {
   title: 'Edulari · Agent Control',
