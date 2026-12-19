@@ -145,9 +145,17 @@ export default function ManagerPage() {
                       title="Internet Research & SEO Blog Approvals"
                       subtitle="No blog can be written or published without a Manager-approved research brief and SEO quality check."
                       actions={
-                        <button type="button" className="btn btn-sm" onClick={runScan} disabled={researchBusy === 'scan'}>
-                          {researchBusy === 'scan' ? 'Scanning web…' : 'Scan trending topics'}
-                        </button>
+                        <>
+                          <a className="btn btn-ghost btn-sm" href="/research">
+                            Research page
+                          </a>
+                          <a className="btn btn-ghost btn-sm" href="/editorial">
+                            Editorial board
+                          </a>
+                          <button type="button" className="btn btn-sm" onClick={runScan} disabled={researchBusy === 'scan'}>
+                            {researchBusy === 'scan' ? 'Scanning web…' : 'Scan trending topics'}
+                          </button>
+                        </>
                       }
                     >
                       <State loading={research.loading} error={research.error} onRetry={research.reload}>

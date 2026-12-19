@@ -28,6 +28,7 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
     status: person.status,
     tokenCap: String(person.tokenCap || 0),
   });
+  const [teamId, setTeamId] = useState(person.teamId || '');
 
   const team = teams?.find((t) => t.id === person.teamId);
   const modelsForProvider = useMemo(
@@ -46,6 +47,9 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
         status: draft.status,
         tokenCap: Math.max(0, Math.round(Number(draft.tokenCap) || 0)),
       });
+      if (teamId && teamId !== (person.teamId || '')) {
+        await company.transferPerson(person.id, { teamId });
+      }
       setOpen(false);
       await onSaved();
     } catch (error) {
@@ -161,6 +165,16 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
               <option value="disabled">Disabled</option>
             </select>
           </Field>
+          <Field label="Team" hint="Moving teams updates the agent's reporting line.">
+            <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              <option value="">— unassigned —</option>
+              {(teams || []).map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.name}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field
             label="Daily token allowance override"
             hint="0 uses the shared allowance. Anything else is floored at 1,000,000."
@@ -195,6 +209,43 @@ export default function AgentsPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkMessage, setBulkMessage] = useState(null);
   const [bulkError, setBulkError] = useState(null);
+  const [showHire, setShowHire] = useState(false);
+  const [hireBusy, setHireBusy] = useState(false);
+  const [hireMessage, setHireMessage] = useState(null);
+  const [hireError, setHireError] = useState(null);
+  const [hire, setHire] = useState({
+    name: '',
+    subject: '',
+    role: 'agent',
+    team: '',
+    persona: '',
+    creatorId: '',
+  });
+
+  const hireAgent = async (event) => {
+    event.preventDefault();
+    if (!hire.name.trim()) return;
+    setHireBusy(true);
+    setHireMessage(null);
+    setHireError(null);
+    try {
+      await company.hirePerson({
+        name: hire.name.trim(),
+        subject: hire.subject.trim() || 'General',
+        role: hire.role,
+        team: hire.team || null,
+        persona: hire.persona.trim(),
+        creatorId: hire.creatorId || null,
+      });
+      setHireMessage(`${hire.name.trim()} joined the company and inherits the selected leader's model where available.`);
+      setHire({ name: '', subject: '', role: 'agent', team: '', persona: '', creatorId: '' });
+      await Promise.all([people.reload(), teams.reload()]);
+    } catch (error) {
+      setHireError(error.message);
+    } finally {
+      setHireBusy(false);
+    }
+  };
 
   const allModels = useMemo(() => (providers.data || []).flatMap((p) => p.models), [providers.data]);
   const bulkModels = useMemo(
@@ -245,9 +296,17 @@ export default function AgentsPage() {
         title="Agents"
         subtitle="The people doing the work. Each one drafts in their subject; the CEO and Manager decide what ships."
         actions={
-          <a className="btn btn-ghost" href="/providers">
-            Providers &amp; models
-          </a>
+          <>
+            <a className="btn btn-ghost" href="/teams">
+              Teams
+            </a>
+            <button type="button" className="btn btn-ghost" onClick={() => setShowHire((v) => !v)}>
+              {showHire ? 'Close hire form' : 'Hire agent'}
+            </button>
+            <a className="btn btn-ghost" href="/providers">
+              Providers &amp; models
+            </a>
+          </>
         }
       >
         <State
@@ -337,6 +396,78 @@ export default function AgentsPage() {
                     <Notice tone="bad">{bulkError}</Notice>
                   </div>
                 </div>
+              ) : null}
+
+              {showHire ? (
+                <Card
+                  title="Hire an agent"
+                  subtitle="Adds a person to the roster. They work through the same CEO -> Manager -> team cycle as everyone else."
+                >
+                  <form className="ops-form" onSubmit={hireAgent}>
+                    <div className="form-grid">
+                      <Field label="Name">
+                        <input
+                          value={hire.name}
+                          onChange={(e) => setHire({ ...hire, name: e.target.value })}
+                          placeholder="e.g. Maya Chen"
+                        />
+                      </Field>
+                      <Field label="Role">
+                        <select value={hire.role} onChange={(e) => setHire({ ...hire, role: e.target.value })}>
+                          <option value="agent">Agent</option>
+                          <option value="submanager">Team lead</option>
+                        </select>
+                      </Field>
+                      <Field label="Subject">
+                        <input
+                          value={hire.subject}
+                          onChange={(e) => setHire({ ...hire, subject: e.target.value })}
+                          placeholder="Data Science"
+                        />
+                      </Field>
+                      <Field label="Team">
+                        <select value={hire.team} onChange={(e) => setHire({ ...hire, team: e.target.value })}>
+                          <option value="">Unassigned</option>
+                          {(teams.data || []).map((team) => (
+                            <option key={team.id} value={team.id}>
+                              {team.name}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Inherit model from">
+                        <select
+                          value={hire.creatorId}
+                          onChange={(e) => setHire({ ...hire, creatorId: e.target.value })}
+                        >
+                          <option value="">Default (mock)</option>
+                          {(people.data || [])
+                            .filter((person) => person.role !== 'agent')
+                            .map((person) => (
+                              <option key={person.id} value={person.id}>
+                                {person.name} ({person.title || person.role})
+                              </option>
+                            ))}
+                        </select>
+                      </Field>
+                    </div>
+                    <Field label="Persona / focus">
+                      <textarea
+                        rows={2}
+                        value={hire.persona}
+                        onChange={(e) => setHire({ ...hire, persona: e.target.value })}
+                        placeholder="Practical, beginner-friendly instructor focused on real projects."
+                      />
+                    </Field>
+                    <div className="row-actions">
+                      <button type="submit" className="btn" disabled={hireBusy || !hire.name.trim()}>
+                        {hireBusy ? 'Hiring...' : 'Hire agent'}
+                      </button>
+                    </div>
+                    <Notice>{hireMessage}</Notice>
+                    <Notice tone="bad">{hireError}</Notice>
+                  </form>
+                </Card>
               ) : null}
 
               <div className="agent-grid">

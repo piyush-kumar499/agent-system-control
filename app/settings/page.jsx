@@ -16,6 +16,11 @@ export default function SettingsPage() {
   const [name, setName] = useState('');
   const [monthly, setMonthly] = useState('');
   const [autoPublish, setAutoPublish] = useState('1');
+  const [autoPublishBlogs, setAutoPublishBlogs] = useState('1');
+  const [autonomy, setAutonomy] = useState('full');
+  const [minSeo, setMinSeo] = useState('75');
+  const [researchQuota, setResearchQuota] = useState('4');
+  const [maxHires, setMaxHires] = useState('2');
   const [allowance, setAllowance] = useState('0');
   const [dueHours, setDueHours] = useState('72');
   const [rebalance, setRebalance] = useState('1');
@@ -30,6 +35,11 @@ export default function SettingsPage() {
     setBrief(settings.data.settings.company_brief || '');
     setName(settings.data.settings.company_name || 'Edulari');
     setAutoPublish(settings.data.settings.auto_publish || '1');
+    setAutoPublishBlogs(settings.data.settings.auto_publish_blogs === '0' ? '0' : '1');
+    setAutonomy(settings.data.settings.autonomy_level || 'full');
+    setMinSeo(String(settings.data.settings.min_seo_score ?? '75'));
+    setResearchQuota(String(settings.data.settings.research_daily_quota ?? '4'));
+    setMaxHires(String(settings.data.settings.max_hires_per_month ?? '2'));
     setAllowance(String(settings.data.settings.agent_token_allowance ?? '0'));
     setDueHours(String(settings.data.settings.task_due_hours ?? '72'));
     setRebalance(settings.data.settings.manager_rebalance ?? '1');
@@ -49,13 +59,18 @@ export default function SettingsPage() {
         company_brief: brief,
         company_name: name,
         auto_publish: autoPublish,
+        auto_publish_blogs: autoPublishBlogs,
+        autonomy_level: autonomy,
+        min_seo_score: Math.round(Number(minSeo) || 75),
+        research_daily_quota: Math.round(Number(researchQuota) || 4),
+        max_hires_per_month: Math.round(Number(maxHires) || 2),
         budgetUsd: monthly,
         agent_token_allowance: Math.max(0, Math.round(Number(allowance) || 0)),
         task_due_hours: Math.round(Number(dueHours) || 72),
         manager_rebalance: rebalance,
       });
       await Promise.all([settings.reload(), budget.reload()]);
-      setMessage('Saved. The CEO reads the brief on its next cycle.');
+      setMessage('Saved. The CEO and Manager read these rules on the next cycle.');
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -155,6 +170,48 @@ export default function SettingsPage() {
                         <option value="1">On — publish after review</option>
                         <option value="0">Off — hold every draft for me</option>
                       </select>
+                    </Field>
+                    <Field
+                      label="Auto-publish blogs"
+                      hint="Blogs still pass the editorial firewall (approved research + Manager sign-off + SEO audit). Off holds them for the owner."
+                    >
+                      <select value={autoPublishBlogs} onChange={(e) => setAutoPublishBlogs(e.target.value)}>
+                        <option value="1">On — publish researched, SEO-approved blogs</option>
+                        <option value="0">Off — hold every blog for the owner</option>
+                      </select>
+                    </Field>
+                    <Field
+                      label="Autonomy level"
+                      hint="Full: CEO/Manager hire within the limit, create/move teams and approve research. Approval: proposals wait for the owner."
+                    >
+                      <select value={autonomy} onChange={(e) => setAutonomy(e.target.value)}>
+                        <option value="full">Full — run the company within budget</option>
+                        <option value="approval">Owner approval for org changes</option>
+                      </select>
+                    </Field>
+                    <Field label="Minimum SEO score" hint="Editorial gate blocks blogs below this audit score (0-100).">
+                      <input
+                        value={minSeo}
+                        onChange={(e) => setMinSeo(e.target.value)}
+                        inputMode="numeric"
+                        placeholder="75"
+                      />
+                    </Field>
+                    <Field label="Research approvals / cycle" hint="Most pending research briefs the Manager may approve in one cycle.">
+                      <input
+                        value={researchQuota}
+                        onChange={(e) => setResearchQuota(e.target.value)}
+                        inputMode="numeric"
+                        placeholder="4"
+                      />
+                    </Field>
+                    <Field label="Hires per month" hint="Hard cap on new agents/team leads created autonomously per month.">
+                      <input
+                        value={maxHires}
+                        onChange={(e) => setMaxHires(e.target.value)}
+                        inputMode="numeric"
+                        placeholder="2"
+                      />
                     </Field>
                     <Field
                       label="Agent tokens / day"

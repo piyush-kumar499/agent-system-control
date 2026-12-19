@@ -71,6 +71,40 @@ export default function DashboardPage() {
                 </p>
               </Card>
 
+              <Card
+                title="Research & editorial pipeline"
+                subtitle="Approved research becomes SEO-checked blogs. Nothing bypasses the firewall."
+                actions={
+                  <>
+                    <a className="btn btn-quiet btn-sm" href="/research">
+                      Research team
+                    </a>
+                    <a className="btn btn-quiet btn-sm" href="/editorial">
+                      Editorial board
+                    </a>
+                  </>
+                }
+              >
+                <div className="ops-policy">
+                  <div>
+                    <span>Research pending</span>
+                    <strong>{data.counts.researchPending ?? 0}</strong>
+                  </div>
+                  <div>
+                    <span>Research approved</span>
+                    <strong>{data.counts.researchApproved ?? 0}</strong>
+                  </div>
+                  <div>
+                    <span>Researched blogs published</span>
+                    <strong>{data.counts.researchPublished ?? 0}</strong>
+                  </div>
+                  <div>
+                    <span>Held by SEO gate</span>
+                    <strong>{data.counts.heldBlogs ?? 0}</strong>
+                  </div>
+                </div>
+              </Card>
+
               <div className="split">
                 <Card
                   title="Latest published"

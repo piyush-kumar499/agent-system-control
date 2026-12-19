@@ -22,6 +22,8 @@ const GROUPS = [
       { href: '/talk/ceo', label: 'Talk · CEO', icon: 'chat' },
       { href: '/talk/manager', label: 'Talk · Manager', icon: 'chat' },
       { href: '/teams', label: 'Teams', icon: 'layers' },
+      { href: '/research', label: 'Research', icon: 'pulse' },
+      { href: '/editorial', label: 'Editorial', icon: 'check' },
       { href: '/office', label: 'Office', icon: 'building' },
     ],
   },

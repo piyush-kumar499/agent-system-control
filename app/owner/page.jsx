@@ -39,11 +39,16 @@ export default function OwnerPage() {
       <Page
         eyebrow="Owner"
         title="Approvals"
-        subtitle="Nothing structural happens without you. Agents are created and deleted only after a decision here."
+        subtitle="Routine work runs autonomously inside the monthly budget and hiring limit. Anything over a limit, outside budget, or needing owner authority appears here for your decision."
         actions={
-          <a className="btn btn-ghost" href="/inbox">
-            Owner inbox
-          </a>
+          <>
+            <a className="btn btn-ghost" href="/research">
+              Research team
+            </a>
+            <a className="btn btn-ghost" href="/inbox">
+              Owner inbox
+            </a>
+          </>
         }
       >
         <State loading={approvals.loading} error={approvals.error || error} onRetry={approvals.reload}>
@@ -112,8 +117,8 @@ export default function OwnerPage() {
               <div className="empty">
                 <strong>Nothing waiting on you.</strong>
                 <small>
-                  The CEO and Manager can propose new agents or flag rejected drafts. Those proposals appear here and
-                  never execute on their own.
+                  The CEO and Manager hire, create teams and approve research inside the configured limits. Anything over
+                  the monthly budget or hiring cap is raised here for you.
                 </small>
               </div>
             </Card>
@@ -127,22 +132,28 @@ export default function OwnerPage() {
           <ul className="listing">
             <li>
               <span className="listing-main">
-                <strong>Agents are never created automatically</strong>
-                <small>CEO or Manager proposes, you decide, then the agent exists.</small>
+                <strong>Autonomy is bounded by your limits</strong>
+                <small>
+                  Full autonomy lets the CEO and Manager hire, reshape teams, approve research and ship inside the
+                  monthly budget and hiring cap.
+                </small>
               </span>
               <Badge tone="good">Enforced</Badge>
             </li>
             <li>
               <span className="listing-main">
-                <strong>Deletion always needs you</strong>
-                <small>Dismissing an agent stops their work but keeps everything they published.</small>
+                <strong>Owner-only decisions stay with you</strong>
+                <small>Budget raises, API keys, emergency stop, destructive deletes, and over-limit proposals.</small>
               </span>
               <Badge tone="good">Enforced</Badge>
             </li>
             <li>
               <span className="listing-main">
-                <strong>Publishing runs after review</strong>
-                <small>Agent drafts, a lead reviews, then the piece goes live on Edulari.</small>
+                <strong>Publishing passes an editorial firewall</strong>
+                <small>
+                  Every blog needs an approved research brief, Manager sign-off, strict SEO audit and a cover image with
+                  alt text before it can go live.
+                </small>
               </span>
               <Badge tone="good">Enforced</Badge>
             </li>
