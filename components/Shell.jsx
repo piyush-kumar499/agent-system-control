@@ -19,6 +19,8 @@ const GROUPS = [
       { href: '/', label: 'Dashboard', icon: 'grid' },
       { href: '/ceo', label: 'CEO', icon: 'crown' },
       { href: '/manager', label: 'Manager', icon: 'users' },
+      { href: '/talk/ceo', label: 'Talk · CEO', icon: 'chat' },
+      { href: '/talk/manager', label: 'Talk · Manager', icon: 'chat' },
       { href: '/teams', label: 'Teams', icon: 'layers' },
       { href: '/office', label: 'Office', icon: 'building' },
     ],
@@ -52,6 +54,7 @@ const ICONS = {
   check: 'M4 12l5 5L20 6',
   mail: 'M3 6h18v12H3zM3 7l9 7 9-7',
   key: 'M15 4a4 4 0 1 1-3.2 6.4L4 18v2h3v-2h2v-2h2l1.6-1.6A4 4 0 0 1 15 4z',
+  chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
   sliders: 'M4 7h10M18 7h2M4 17h4M12 17h8M15 4v6M9 14v6',
 };
 

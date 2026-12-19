@@ -9,19 +9,25 @@ function MessageList({ messages }) {
   if (!messages?.length) return <div className="empty">Nothing said yet.</div>;
   return (
     <div className="thread">
-      {messages.map((message) => (
-        <div
-          key={message.id}
-          className={`msg msg--${message.fromRole}${message.toRole === 'owner' ? ' msg--to-owner' : ''}`}
-        >
-          <div className="msg-head">
-            <strong>{message.fromName || message.fromRole}</strong>
-            <span>→ {message.toRole || 'everyone'}</span>
-            <span>· {relativeTime(message.createdAt)}</span>
+      {messages.map((message) =>
+        message.kind === 'private-marker' ? (
+          <div key={message.id} className="msg msg--private-marker">
+            <div className="msg-body">{message.body}</div>
           </div>
-          <div className="msg-body">{message.body}</div>
-        </div>
-      ))}
+        ) : (
+          <div
+            key={message.id}
+            className={`msg msg--${message.fromRole}${message.toRole === 'owner' ? ' msg--to-owner' : ''}`}
+          >
+            <div className="msg-head">
+              <strong>{message.fromName || message.fromRole}</strong>
+              <span>→ {message.toRole || 'everyone'}</span>
+              <span>· {relativeTime(message.createdAt)}</span>
+            </div>
+            <div className="msg-body">{message.body}</div>
+          </div>
+        ),
+      )}
     </div>
   );
 }
