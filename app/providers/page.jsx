@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Field, Notice, Page, State, money, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
@@ -12,12 +12,34 @@ const KINDS = [
   { value: 'mock', label: 'Built-in simulator' },
 ];
 
-function ProviderBlock({ provider, onChanged }) {
-  const [keyDraft, setKeyDraft] = useState({ label: '', key: '' });
+function tokens(value) {
+  const n = Number(value || 0);
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
+function ProviderBlock({ provider, cap, onChanged }) {
+  const [keyDraft, setKeyDraft] = useState({ label: '', key: '', dailyTokenLimit: '' });
   const [modelDraft, setModelDraft] = useState({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '' });
+  const [dailyLimit, setDailyLimit] = useState(String(provider.dailyTokenLimit || 0));
+  const [keyLimits, setKeyLimits] = useState({});
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    setDailyLimit(String(provider.dailyTokenLimit || 0));
+  }, [provider.dailyTokenLimit]);
+
+  useEffect(() => {
+    setKeyLimits(Object.fromEntries(provider.keys.map((key) => [key.id, String(key.dailyTokenLimit || 0)])));
+  }, [provider.keys]);
+
+  const capKey = (keyId) => (cap?.keys || []).find((key) => key.id === keyId);
+  const capUsed = cap ? cap.used : 0;
+  const capCapacity = cap?.capacity || 0;
+  const capPct = capCapacity > 0 ? Math.min(100, Math.round((capUsed / capCapacity) * 100)) : 0;
 
   const act = async (name, fn) => {
     setBusy(name);
@@ -59,6 +81,55 @@ function ProviderBlock({ provider, onChanged }) {
         </span>
       }
     >
+      {/* Daily token budget */}
+      <div className="token-limit-row">
+        <Field
+          label="Daily token limit per key"
+          hint="Each key gets this many prompt + completion tokens per IST day. 0 = unlimited."
+        >
+          <div className="key-limit-inline">
+            <input
+              value={dailyLimit}
+              onChange={(e) => setDailyLimit(e.target.value)}
+              inputMode="numeric"
+              placeholder="10000000"
+            />
+            <button
+              type="button"
+              className="btn btn-quiet btn-sm"
+              disabled={busy === 'limit' || String(provider.dailyTokenLimit || 0) === String(dailyLimit)}
+              onClick={() =>
+                act('limit', () =>
+                  company
+                    .updateProvider(provider.id, { dailyTokenLimit: Math.max(0, Math.round(Number(dailyLimit) || 0)) })
+                    .then(() => 'Daily limit saved'),
+                )
+              }
+            >
+              Save limit
+            </button>
+          </div>
+        </Field>
+        {cap ? (
+          <div className="cap-summary">
+            <div className="cap-top">
+              <strong>
+                {tokens(cap.used)} / {cap.unlimited ? 'unlimited' : tokens(cap.capacity)} today
+              </strong>
+              <small>
+                {cap.keys.length} key{cap.keys.length === 1 ? '' : 's'} · {cap.openKeys} open
+                {cap.estimated ? ' · includes estimated counts (provider omitted usage)' : ''}
+              </small>
+            </div>
+            {!cap.unlimited ? (
+              <div className={`cap-bar${capPct >= 100 ? ' is-full' : capPct >= 80 ? ' is-warn' : ''}`}>
+                <i style={{ width: `${capPct}%` }} />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
       {/* Keys */}
       <h3 style={{ fontSize: 13, margin: '0 0 8px', letterSpacing: '-0.01em' }}>API keys</h3>
       {provider.keys.length ? (
@@ -68,6 +139,8 @@ function ProviderBlock({ provider, onChanged }) {
               <tr>
                 <th>Label</th>
                 <th>State</th>
+                <th>Tokens today</th>
+                <th>Key limit / day</th>
                 <th>In flight</th>
                 <th>Errors</th>
                 <th>Last used</th>
@@ -75,45 +148,85 @@ function ProviderBlock({ provider, onChanged }) {
               </tr>
             </thead>
             <tbody>
-              {provider.keys.map((key) => (
-                <tr key={key.id}>
-                  <td>
-                    <strong>{key.label || 'primary'}</strong>
-                  </td>
-                  <td>
-                    {key.coolingDown ? (
-                      <Badge tone="warn">Cooling down</Badge>
-                    ) : key.status === 'active' ? (
-                      <Badge tone="good">Active</Badge>
-                    ) : (
-                      <Badge tone="bad">{key.status}</Badge>
-                    )}
-                  </td>
-                  <td>{key.inFlight}</td>
-                  <td>{key.errorCount}</td>
-                  <td className="soft">{relativeTime(key.lastUsedAt)}</td>
-                  <td>
-                    <span className="row-actions">
-                      <button
-                        type="button"
-                        className="btn btn-quiet btn-sm"
-                        onClick={() => act(`reset-${key.id}`, () => company.resetKey(provider.id, key.id).then(() => 'Reset'))}
-                      >
-                        Reset
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        onClick={() =>
-                          act(`del-${key.id}`, () => company.deleteKey(provider.id, key.id).then(() => 'Key removed'))
-                        }
-                      >
-                        Remove
-                      </button>
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {provider.keys.map((key) => {
+                const usage = capKey(key.id);
+                return (
+                  <tr key={key.id}>
+                    <td>
+                      <strong>{key.label || 'primary'}</strong>
+                    </td>
+                    <td>
+                      {usage?.exhausted ? (
+                        <Badge tone="bad">Daily limit</Badge>
+                      ) : key.coolingDown ? (
+                        <Badge tone="warn">Cooling down</Badge>
+                      ) : key.status === 'active' ? (
+                        <Badge tone="good">Active</Badge>
+                      ) : (
+                        <Badge tone="bad">{key.status}</Badge>
+                      )}
+                    </td>
+                    <td className="soft">
+                      {tokens(usage?.used || 0)}
+                      {usage?.limit ? ` / ${tokens(usage.limit)}` : ''}
+                      {usage?.estimated ? (
+                        <>
+                          {' '}
+                          <Badge tone="neutral">≈ est.</Badge>
+                        </>
+                      ) : null}
+                    </td>
+                    <td>
+                      <span className="key-limit-inline">
+                        <input
+                          value={keyLimits[key.id] ?? String(key.dailyTokenLimit || 0)}
+                          onChange={(e) => setKeyLimits({ ...keyLimits, [key.id]: e.target.value })}
+                          inputMode="numeric"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-quiet btn-sm"
+                          disabled={busy === `kl-${key.id}`}
+                          onClick={() =>
+                            act(`kl-${key.id}`, () =>
+                              company
+                                .updateKey(provider.id, key.id, {
+                                  dailyTokenLimit: Math.max(0, Math.round(Number(keyLimits[key.id]) || 0)),
+                                })
+                                .then(() => 'Key limit saved'),
+                            )
+                          }
+                        >
+                          Save
+                        </button>
+                      </span>
+                    </td>
+                    <td>{key.inFlight}</td>
+                    <td>{key.errorCount}</td>
+                    <td className="soft">{relativeTime(key.lastUsedAt)}</td>
+                    <td>
+                      <span className="row-actions">
+                        <button
+                          type="button"
+                          className="btn btn-quiet btn-sm"
+                          onClick={() => act(`reset-${key.id}`, () => company.resetKey(provider.id, key.id).then(() => 'Reset'))}
+                        >
+                          Reset
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() =>
+                            act(`del-${key.id}`, () => company.deleteKey(provider.id, key.id).then(() => 'Key removed'))
+                          }
+                        >
+                          Remove
+                        </button>
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -140,14 +253,26 @@ function ProviderBlock({ provider, onChanged }) {
             autoComplete="off"
           />
         </Field>
+        <Field label="Key limit / day" hint="Optional override; 0 inherits provider limit.">
+          <input
+            value={keyDraft.dailyTokenLimit}
+            onChange={(e) => setKeyDraft({ ...keyDraft, dailyTokenLimit: e.target.value })}
+            placeholder="0"
+            inputMode="numeric"
+          />
+        </Field>
         <button
           type="button"
           className="btn btn-sm"
           disabled={!keyDraft.key || busy === 'key'}
           onClick={() =>
             act('key', async () => {
-              await company.addKey(provider.id, keyDraft);
-              setKeyDraft({ label: '', key: '' });
+              await company.addKey(provider.id, {
+                label: keyDraft.label,
+                key: keyDraft.key,
+                dailyTokenLimit: Math.max(0, Math.round(Number(keyDraft.dailyTokenLimit) || 0)),
+              });
+              setKeyDraft({ label: '', key: '', dailyTokenLimit: '' });
               return 'Key added — it rotates automatically';
             })
           }
@@ -253,9 +378,15 @@ function ProviderBlock({ provider, onChanged }) {
 
 export default function ProvidersPage() {
   const providers = useApi(() => company.providers(), []);
+  const capacity = useApi(() => company.capacity(), []);
   const [draft, setDraft] = useState({ name: '', kind: 'openai', baseUrl: '', notes: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+
+  const refresh = async () => {
+    await Promise.all([providers.reload(), capacity.reload()]);
+  };
+  const capFor = (provider) => (capacity.data?.providers || []).find((p) => p.id === provider.id);
 
   const totalKeys = useMemo(
     () => (providers.data || []).reduce((sum, p) => sum + p.keys.length, 0),
@@ -272,7 +403,7 @@ export default function ProvidersPage() {
     try {
       await company.createProvider(draft);
       setDraft({ name: '', kind: 'openai', baseUrl: '', notes: '' });
-      await providers.reload();
+      await refresh();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -341,7 +472,7 @@ export default function ProvidersPage() {
         <State loading={providers.loading} error={providers.error} onRetry={providers.reload}>
           {providers.data?.length ? (
             providers.data.map((provider) => (
-              <ProviderBlock key={provider.id} provider={provider} onChanged={providers.reload} />
+              <ProviderBlock key={provider.id} provider={provider} cap={capFor(provider)} onChanged={refresh} />
             ))
           ) : (
             <div className="empty">No providers yet. Add the first one above.</div>

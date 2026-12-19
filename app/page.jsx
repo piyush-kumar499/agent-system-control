@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Shell from '@/components/Shell';
+import DirectiveBox from '@/components/DirectiveBox';
 import { Badge, Card, Page, Stat, State, StatusBadge, money, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -49,6 +50,8 @@ export default function DashboardPage() {
                   note={`of ${money(data.budget.budgetUsd)} budget`}
                 />
               </div>
+
+              <DirectiveBox />
 
               <Card
                 title="Monthly budget"

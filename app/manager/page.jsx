@@ -177,16 +177,22 @@ export default function ManagerPage() {
                   <State loading={thread.loading} error={thread.error} onRetry={thread.reload}>
                     {thread.data?.messages?.length ? (
                       <div className="thread">
-                        {thread.data.messages.slice(-12).map((msg) => (
-                          <div key={msg.id} className={`msg msg--${msg.fromRole}`}>
-                            <div className="msg-head">
-                              <strong>{msg.fromName || msg.fromRole}</strong>
-                              <span>→ {msg.toRole || 'everyone'}</span>
-                              <span>· {relativeTime(msg.createdAt)}</span>
+                        {thread.data.messages.slice(-12).map((msg) =>
+                          msg.kind === 'private-marker' ? (
+                            <div key={msg.id} className="msg msg--private-marker">
+                              <div className="msg-body">{msg.body}</div>
                             </div>
-                            <div className="msg-body">{msg.body}</div>
-                          </div>
-                        ))}
+                          ) : (
+                            <div key={msg.id} className={`msg msg--${msg.fromRole}`}>
+                              <div className="msg-head">
+                                <strong>{msg.fromName || msg.fromRole}</strong>
+                                <span>→ {msg.toRole || 'everyone'}</span>
+                                <span>· {relativeTime(msg.createdAt)}</span>
+                              </div>
+                              <div className="msg-body">{msg.body}</div>
+                            </div>
+                          ),
+                        )}
                       </div>
                     ) : (
                       <div className="empty">Nothing yet — the first hourly cycle writes here.</div>
