@@ -248,8 +248,8 @@ export function ProcFigure({
         <mesh position={[0, 0.205, 0]} scale={[0.228, 0.092, 0.128]} castShadow material={bodyMat}>
           <sphereGeometry args={[1, 16, 10]} />
         </mesh>
-        <mesh position={[0, 0.01, 0.145]} castShadow material={PROC_COLLAR}>
-          <boxGeometry args={[0.024, 0.36, 0.014]} />
+        <mesh position={[0, 0.01, 0.153]} castShadow material={PROC_COLLAR}>
+          <boxGeometry args={[0.022, 0.34, 0.008]} />
         </mesh>
         {guide || badge ? (
           <mesh position={[0.085, 0.075, 0.148]} material={guide ? PROC_GUIDE_TRIM : PROC_COLLAR}>

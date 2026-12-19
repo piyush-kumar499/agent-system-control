@@ -382,16 +382,42 @@ export function buildRealWorld(mapping, floorCount = 1) {
 
 /* ── Procedural floors ─────────────────────────────────────────────────── */
 
-function procSlot(index, compactCount) {
-  const col = index % 3;
+export function procGridMetrics(roomCount = 6, compactCount = 0) {
   if (compactCount > 0) {
+    const span = compactCount * RW + (compactCount - 1) * 0.16;
+    return { cols: compactCount, rows: 1, w: span + 0.56, d: RD + 2.6 + 0.56, gapX: 0.16, rowGap: 2.6 };
+  }
+  const n = Math.max(1, roomCount || 1);
+  if (n <= 6) {
+    return { cols: 3, rows: 2, w: PROC_W, d: PROC_D, gapX: 0.16, rowGap: 2.6 };
+  }
+  const cols = 4;
+  const rows = Math.ceil(n / cols);
+  const gapX = 0.45;
+  const rowGap = 2.4;
+  const w = cols * RW + (cols + 1) * gapX;
+  const d = rows * RD + (rows - 1) * rowGap + 0.9;
+  return { cols, rows, w, d, gapX, rowGap };
+}
+
+function procSlot(index, compactCount, totalRooms = 6) {
+  if (compactCount > 0) {
+    const col = index % compactCount;
     const span = compactCount * RW + (compactCount - 1) * 0.16;
     const x0 = -span / 2 + col * (RW + 0.16);
     return { x0, x1: x0 + RW, z0: -RD / 2, z1: RD / 2, cx: x0 + RW / 2, cz: 0, row: 0, col };
   }
-  const x0 = -PROC_W / 2 + 0.16 + col * (RW + 0.16);
-  const row = Math.floor(index / 3);
-  const z0 = row === 0 ? PROC_D / 2 - 0.16 - RD : -PROC_D / 2 + 0.16;
+  const m = procGridMetrics(totalRooms, 0);
+  const col = index % m.cols;
+  const row = Math.floor(index / m.cols);
+  if (totalRooms <= 6) {
+    const x0 = -PROC_W / 2 + 0.16 + col * (RW + 0.16);
+    const z0 = row === 0 ? PROC_D / 2 - 0.16 - RD : -PROC_D / 2 + 0.16;
+    return { x0, x1: x0 + RW, z0, z1: z0 + RD, cx: x0 + RW / 2, cz: z0 + RD / 2, row, col };
+  }
+  const x0 = -m.w / 2 + m.gapX + col * (RW + m.gapX);
+  const startZ = m.d / 2 - 0.45 - RD;
+  const z0 = startZ - row * (RD + m.rowGap);
   return { x0, x1: x0 + RW, z0, z1: z0 + RD, cx: x0 + RW / 2, cz: z0 + RD / 2, row, col };
 }
 
@@ -818,11 +844,14 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
   const compactCount = rooms.length > 0 && rooms.length <= 3 ? rooms.length : 0;
   const compact = compactCount > 0;
   const baseY = (Math.max(1, floorNo) - 1) * FLOOR_H;
-  const halfW = PROC_W / 2;
-  const halfD = PROC_D / 2;
+  const gridM = procGridMetrics(rooms.length, compactCount);
+  const halfW = compact ? PROC_W / 2 : gridM.w / 2;
+  const halfD = compact ? PROC_D / 2 : gridM.d / 2;
   const compactSpan = compact ? compactCount * RW + (compactCount - 1) * 0.16 : 0;
   const { zones: stairs, blocks: stairBlocks } = procStairs(floorNo, floorCount, compact);
-  if (floorNo >= 2) {
+  // Only empty upper floors are open-plan studios; floors with assigned
+  // department compartments render the real compartment grid in Walk mode too.
+  if (floorNo >= 2 && rooms.length === 0) {
     return buildOpenPlanWorld({
       rooms, floorNo, floorCount, compact, compactCount, baseY, halfW, halfD, compactSpan, stairs, stairBlocks,
     });
@@ -833,7 +862,7 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
   const seats = [];
   const doors = [];
 
-  const roomsInfo = rooms.map((r, i) => ({ ...procSlot(i, compactCount), id: r.id, name: r.name }));
+  const roomsInfo = rooms.map((r, i) => ({ ...procSlot(i, compactCount, rooms.length), id: r.id, name: r.name }));
   if (compact) {
     const span = compactSpan;
     const half = span / 2;
@@ -912,25 +941,48 @@ export function buildProcWorld(floorData, floorNo, floorCount = 1) {
   if (expansion) for (const w of outerWalls) w.glass = true;
   walls.push(...outerWalls);
   doors.push({ x: 0, z: halfD - 0.08, w: 3.8, h: 2.3, axis: 'x', label: 'Main entrance', exterior: true });
-  // Vertical partitions between the three columns (only when there are rooms).
-  if (!expansion) {
-    for (const side of [-1, 1]) {
-      const x = side * (halfW - 0.16 - RW - 0.08);
-      walls.push(wallBox(x, x + 0.16, corridorHalf, halfD));
-      walls.push(wallBox(x, x + 0.16, -halfD, -corridorHalf));
+
+  if (!expansion && rooms.length > 6) {
+    // Multi-row (4×N) compartment layout (up to 16 compartments per floor):
+    // each compartment gets clear glass side/end partitions and a doorway facing
+    // its horizontal walking aisle. The central aisle sits cleanly at z = 0.
+    for (let i = 0; i < rooms.length; i += 1) {
+      const slot = procSlot(i, 0, rooms.length);
+      const faceNorth = slot.cz > 0;
+      const zDoor = faceNorth ? slot.z0 : slot.z1;
+      const zBack = faceNorth ? slot.z1 : slot.z0;
+      walls.push(...doorSegmentsHorizontal(zDoor - 0.07, zDoor + 0.07, slot.x0, slot.x1, slot.cx, 1.55));
+      doors.push({ x: slot.cx, z: zDoor, w: 1.55, h: 2.15, axis: 'x', label: rooms[i].name });
+      // Side glass dividers between compartments
+      walls.push(wallBox(slot.x0 - 0.07, slot.x0 + 0.07, slot.z0, slot.z1));
+      walls.push(wallBox(slot.x1 - 0.07, slot.x1 + 0.07, slot.z0, slot.z1));
+      // Back divider wall
+      if (Math.abs(zBack) < halfD - 0.5) {
+        walls.push(wallBox(slot.x0, slot.x1, zBack - 0.07, zBack + 0.07));
+      }
+      addProcRoomFurniture(items, seats, partitions, rooms[i], slot, i, baseY, false);
     }
-  }
-  // Corridor-facing walls, with a door into every room.
-  for (let i = 0; i < rooms.length; i += 1) {
-    const slot = procSlot(i, 0);
-    const zWall = slot.row === 0 ? corridorHalf : -corridorHalf;
-    walls.push(...doorSegmentsHorizontal(zWall - 0.08, zWall + 0.08, slot.x0, slot.x1, slot.cx, 1.55));
-    doors.push({ x: slot.cx, z: zWall, w: 1.55, h: 2.15, axis: 'x', label: rooms[i].name });
-  }
-  for (let i = 0; i < rooms.length; i += 1) {
-    const room = rooms[i];
-    const slot = procSlot(i, 0);
-    addProcRoomFurniture(items, seats, partitions, room, slot, i, baseY, false);
+  } else {
+    // Vertical partitions between the three columns (only when there are rooms).
+    if (!expansion) {
+      for (const side of [-1, 1]) {
+        const x = side * (halfW - 0.16 - RW - 0.08);
+        walls.push(wallBox(x, x + 0.16, corridorHalf, halfD));
+        walls.push(wallBox(x, x + 0.16, -halfD, -corridorHalf));
+      }
+    }
+    // Corridor-facing walls, with a door into every room.
+    for (let i = 0; i < rooms.length; i += 1) {
+      const slot = procSlot(i, 0, rooms.length);
+      const zWall = slot.row === 0 ? corridorHalf : -corridorHalf;
+      walls.push(...doorSegmentsHorizontal(zWall - 0.08, zWall + 0.08, slot.x0, slot.x1, slot.cx, 1.55));
+      doors.push({ x: slot.cx, z: zWall, w: 1.55, h: 2.15, axis: 'x', label: rooms[i].name });
+    }
+    for (let i = 0; i < rooms.length; i += 1) {
+      const room = rooms[i];
+      const slot = procSlot(i, 0, rooms.length);
+      addProcRoomFurniture(items, seats, partitions, room, slot, i, baseY, false);
+    }
   }
   if (expansion) {
     addExpansionFloorItems(items, floorNo, halfW, halfD, corridorHalf);

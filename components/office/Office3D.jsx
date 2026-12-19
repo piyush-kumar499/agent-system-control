@@ -2870,20 +2870,20 @@ function StaffMember({ route, base, seed, propKind, speed = 1.25, reducedMotion 
   );
 }
 
-/** At least 6 autonomous, non-controllable staff couriers per floor. */
+/** At least 6 autonomous, non-controllable staff couriers per floor, staying strictly inside corridors. */
 function OfficeStaff({ base, floorNo, halfW, corridorZ, reducedMotion }) {
   const routes = useMemo(() => {
-    const xL = -Math.max(4, halfW - 1.6);
-    const xR = Math.max(4, halfW - 1.6);
-    const xM = 0;
-    const zC = corridorZ;
+    const xL = -Math.max(5, halfW - 1.8);
+    const xR = Math.max(5, halfW - 1.8);
+    const zTop = corridorZ - 0.58;
+    const zBot = corridorZ + 0.58;
     return [
-      { route: [[xL, zC - 0.55], [xR, zC - 0.55], [xR, zC + 0.55], [xL, zC + 0.55]], prop: 'tablet', speed: 1.3 },
-      { route: [[xR, zC + 0.6], [xM, zC + 0.6], [xM, zC + 2.1], [xL, zC + 2.1], [xL, zC + 0.6]], prop: 'folder', speed: 1.15 },
-      { route: [[xM - 4.2, zC - 0.6], [xM - 4.2, zC - 2.3], [xM + 4.2, zC - 2.3], [xM + 4.2, zC - 0.6]], prop: 'box', speed: 1.05 },
-      { route: [[xL + 2.4, zC + 0.65], [xR - 2.4, zC + 0.65], [xR - 2.4, zC - 0.65], [xL + 2.4, zC - 0.65]], prop: 'coffee', speed: 1.2 },
-      { route: [[xR - 1.8, zC - 0.5], [xR - 1.8, zC + 1.8], [xM, zC + 1.8], [xM, zC - 0.5]], prop: 'tablet', speed: 1.25 },
-      { route: [[xL + 1.8, zC + 0.5], [xL + 1.8, zC - 1.8], [xM + 3.2, zC - 1.8], [xM + 3.2, zC + 0.5]], prop: 'folder', speed: 1.12 },
+      { route: [[xL, zTop], [xR, zTop], [xR, zBot], [xL, zBot]], prop: 'tablet', speed: 1.25 },
+      { route: [[xR, zBot], [xL, zBot], [xL, zTop], [xR, zTop]], prop: 'folder', speed: 1.1 },
+      { route: [[xL * 0.55, zTop], [xR * 0.55, zTop], [xR * 0.55, zBot], [xL * 0.55, zBot]], prop: 'box', speed: 1.05 },
+      { route: [[xR * 0.55, zBot], [xL * 0.55, zBot], [xL * 0.55, zTop], [xR * 0.55, zTop]], prop: 'coffee', speed: 1.18 },
+      { route: [[0, zTop], [xR * 0.85, zTop], [xR * 0.85, zBot], [0, zBot]], prop: 'tablet', speed: 1.2 },
+      { route: [[0, zBot], [xL * 0.85, zBot], [xL * 0.85, zTop], [0, zTop]], prop: 'folder', speed: 1.12 },
     ];
   }, [halfW, corridorZ]);
 
@@ -2947,12 +2947,12 @@ function ExecutiveHall({ base, z, slabWidth }) {
         title="Executive Meeting Hall"
         subtitle="Boardroom & briefing space"
         accent="#fbbf24"
-        position={[tableX, base + 2.35, tableZ]}
-        width={2.9}
+        position={[tableX, base + 1.85, tableZ]}
+        width={2.6}
         interior
       />
-      {/* Executive BrandBoard mounted visibly at the Floor 1 front entrance */}
-      <BrandBoard position={[0, base + 3.4, z + 5.9]} width={7.2} height={3.2} />
+      {/* Executive BrandBoard mounted clearly above the Floor 1 front entrance */}
+      <BrandBoard position={[0, base + 3.95, z + 6.1]} width={7.4} height={3.2} />
     </group>
   );
 }

@@ -1134,7 +1134,7 @@ td strong { font-weight: 600; }
   display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
   padding: 14px 16px; border-bottom: 1px solid rgba(148, 163, 184, .18);
 }
-.possession-map-head div { display: flex; flex-direction: column; gap: 3px; }
+.possession-map-head > div:first-child { display: flex; flex-direction: column; gap: 3px; }
 .possession-map-head strong { font-size: 15px; color: #f8fafc; }
 .possession-map-head span { font-size: 11.5px; color: #9fb0c8; }
 .possession-map-body {
@@ -1144,7 +1144,7 @@ td strong { font-weight: 600; }
 .possession-map-body .possession-minimap {
   position: static; width: 100%; padding: 10px 12px 12px; pointer-events: auto;
 }
-.possession-map-body .possession-minimap svg { height: min(58vh, 520px); }
+.possession-map-body .possession-minimap svg { height: min(48vh, 420px); }
 .possession-minimap.is-expanded { border-color: rgba(167, 139, 250, .45); }
 .possession-map-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .possession-map-legend {
@@ -1254,24 +1254,24 @@ td strong { font-weight: 600; }
 }
 
 .office-menu-popover, .possession-actions-popover {
-  position: absolute; top: calc(100% + 8px); right: 0; z-index: 40;
-  min-width: 224px; max-height: 70vh; overflow-y: auto;
-  display: flex; flex-direction: column; gap: 2px; padding: 7px;
-  border-radius: 14px; background: rgba(9, 14, 26, .96);
-  border: 1px solid rgba(148, 163, 184, .28); color: #f1f5f9;
-  box-shadow: 0 22px 54px rgba(0, 0, 0, .62); backdrop-filter: blur(16px);
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40;
+  min-width: 220px; max-height: min(82vh, 520px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 1px; padding: 6px;
+  border-radius: 13px; background: rgba(9, 14, 26, .98);
+  border: 1px solid rgba(148, 163, 184, .32); color: #f1f5f9;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, .7); backdrop-filter: blur(16px);
   animation: poss-pop .16s cubic-bezier(.22, .9, .3, 1) both;
 }
 .office-menu-section {
-  padding: 5px 10px 3px; font-size: 10px; font-weight: 700;
+  padding: 4px 9px 2px; font-size: 9.5px; font-weight: 700;
   text-transform: uppercase; letter-spacing: .09em; color: #7c8aa3;
 }
-.office-menu-divider { height: 1px; background: rgba(148, 163, 184, .16); margin: 4px 6px; }
+.office-menu-divider { height: 1px; background: rgba(148, 163, 184, .16); margin: 3px 6px; }
 .office-menu-popover button, .possession-actions-popover button {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  width: 100%; text-align: left; border: 0; border-radius: 9px;
-  padding: 8px 10px; background: transparent; color: #e2e8f0;
-  font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; text-align: left; border: 0; border-radius: 8px;
+  padding: 5.5px 9px; background: transparent; color: #e2e8f0;
+  font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; line-height: 1.25;
 }
 .office-menu-popover button:hover, .possession-actions-popover button:hover {
   background: rgba(124, 108, 246, .22); color: #fff;
@@ -1292,11 +1292,11 @@ td strong { font-weight: 600; }
   background: rgba(15, 23, 42, .92); color: #f8fafc; border: 1px solid rgba(148, 163, 184, .3); border-radius: 8px;
 }
 
-.possession-map-floors { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: auto; margin-right: 8px; }
+.possession-map-floors { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; flex: none; margin-left: auto; margin-right: 8px; }
 .possession-map-floor-btn {
   padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, .28);
   background: rgba(15, 23, 42, .85); color: #cbd5e1; font: inherit; font-size: 11.5px; font-weight: 700;
-  cursor: pointer;
+  cursor: pointer; white-space: nowrap;
 }
 .possession-map-floor-btn:hover { border-color: rgba(167, 139, 250, .6); color: #fff; }
 .possession-map-floor-btn.is-active {

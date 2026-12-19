@@ -553,7 +553,7 @@ export default function OfficeHome() {
           <span><strong>{counters.blogsPublished ?? 0}</strong> blogs today</span>
           <Link href="/owner"><span><strong>{counters.pendingApprovals ?? 0}</strong> awaiting approval</span></Link>
           <span><strong>{money(counters.spendToday)}</strong> / {money(counters.globalCap)} spend today</span>
-          <Link href="/activity"><span><strong>{counters.errors24h ?? 0}</strong> errors / 24h</span></Link>
+          <Link href="/activity"><span><strong>{counters.error ?? 0}</strong> agents in error</span></Link>
         </div>
 
         {!officeEnabled ? (
@@ -575,9 +575,9 @@ export default function OfficeHome() {
             <div className="office-hud-top">
               <div className="office-hud-left">
                 <nav className="office-breadcrumb" aria-label="Office location">
-                  <button type="button" className={view === 'company' ? 'is-active' : ''} onClick={() => setView('company')}>Building</button>
+                  <button type="button" className={view === 'company' ? 'is-active' : ''} onClick={() => { setRoomFocus(null); setView('company'); }}>Building</button>
                   <span aria-hidden="true">/</span>
-                  <button type="button" className={view === 'floor' ? 'is-active' : ''} onClick={() => setView('floor')}>Floor {currentFloor.number}</button>
+                  <button type="button" className={view === 'floor' ? 'is-active' : ''} onClick={() => { setRoomFocus(null); setView('floor'); }}>Floor {currentFloor.number}</button>
                   {focusedRoom ? (
                     <>
                       <span aria-hidden="true">/</span>
