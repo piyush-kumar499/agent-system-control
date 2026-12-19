@@ -256,6 +256,41 @@ export function ProcFigure({
             <boxGeometry args={[0.085, 0.115, 0.018]} />
           </mesh>
         ) : null}
+        {/* Arms mounted INSIDE torso at the exact shoulder joint so they always move & sit with the body */}
+        <group ref={armL} position={[-0.215, 0.205, 0]} rotation={[0, 0, 0.055]}>
+          <mesh castShadow material={bodyMat}>
+            <sphereGeometry args={[0.06, 10, 10]} />
+          </mesh>
+          <mesh position={[0, -0.11, 0]} castShadow material={bodyMat}>
+            <capsuleGeometry args={[0.052, 0.19, 4, 10]} />
+          </mesh>
+          <mesh position={[0, -0.245, 0]} castShadow material={bodyMat}>
+            <sphereGeometry args={[0.05, 10, 8]} />
+          </mesh>
+          <mesh position={[0, -0.365, 0.004]} castShadow material={look.skin}>
+            <capsuleGeometry args={[0.042, 0.17, 4, 10]} />
+          </mesh>
+          <mesh position={[0, -0.48, 0.008]} scale={[0.9, 1.05, 0.72]} castShadow material={look.skin}>
+            <sphereGeometry args={[0.05, 10, 8]} />
+          </mesh>
+        </group>
+        <group ref={armR} position={[0.215, 0.205, 0]} rotation={[0, 0, -0.055]}>
+          <mesh castShadow material={bodyMat}>
+            <sphereGeometry args={[0.06, 10, 10]} />
+          </mesh>
+          <mesh position={[0, -0.11, 0]} castShadow material={bodyMat}>
+            <capsuleGeometry args={[0.052, 0.19, 4, 10]} />
+          </mesh>
+          <mesh position={[0, -0.245, 0]} castShadow material={bodyMat}>
+            <sphereGeometry args={[0.05, 10, 8]} />
+          </mesh>
+          <mesh position={[0, -0.365, 0.004]} castShadow material={look.skin}>
+            <capsuleGeometry args={[0.042, 0.17, 4, 10]} />
+          </mesh>
+          <mesh position={[0, -0.48, 0.008]} scale={[0.9, 1.05, 0.72]} castShadow material={look.skin}>
+            <sphereGeometry args={[0.05, 10, 8]} />
+          </mesh>
+        </group>
         {/* Collar, neck and head */}
         <mesh position={[0, 0.262, 0]} scale={[1, 1, 0.9]} material={PROC_COLLAR}>
           <cylinderGeometry args={[0.082, 0.072, 0.052, 14]} />
@@ -311,35 +346,6 @@ export function ProcFigure({
             </mesh>
           ) : null}
         </group>
-      </group>
-      {/* Arms: sleeve, elbow, forearm and hand */}
-      <group ref={armL} position={[-0.235, 1.31, 0]} rotation={[0, 0, 0.055]}>
-        <mesh position={[0, -0.11, 0]} castShadow material={bodyMat}>
-          <capsuleGeometry args={[0.055, 0.2, 4, 10]} />
-        </mesh>
-        <mesh position={[0, -0.255, 0]} castShadow material={bodyMat}>
-          <sphereGeometry args={[0.052, 10, 8]} />
-        </mesh>
-        <mesh position={[0, -0.38, 0.004]} castShadow material={look.skin}>
-          <capsuleGeometry args={[0.043, 0.18, 4, 10]} />
-        </mesh>
-        <mesh position={[0, -0.5, 0.008]} scale={[0.9, 1.1, 0.7]} castShadow material={look.skin}>
-          <sphereGeometry args={[0.052, 10, 8]} />
-        </mesh>
-      </group>
-      <group ref={armR} position={[0.235, 1.31, 0]} rotation={[0, 0, -0.055]}>
-        <mesh position={[0, -0.11, 0]} castShadow material={bodyMat}>
-          <capsuleGeometry args={[0.055, 0.2, 4, 10]} />
-        </mesh>
-        <mesh position={[0, -0.255, 0]} castShadow material={bodyMat}>
-          <sphereGeometry args={[0.052, 10, 8]} />
-        </mesh>
-        <mesh position={[0, -0.38, 0.004]} castShadow material={look.skin}>
-          <capsuleGeometry args={[0.043, 0.18, 4, 10]} />
-        </mesh>
-        <mesh position={[0, -0.5, 0.008]} scale={[0.9, 1.1, 0.7]} castShadow material={look.skin}>
-          <sphereGeometry args={[0.052, 10, 8]} />
-        </mesh>
       </group>
       {/* Legs: thigh, knee, calf and shoe */}
       <group ref={swingL} position={[-0.095, hipY, 0]}>

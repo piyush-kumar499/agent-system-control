@@ -83,6 +83,7 @@ export default function Possession({
   const [hover, setHover] = useState(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [mapFloor, setMapFloor] = useState(boot.floor);
   const [mapDest, setMapDest] = useState(null);
   const [mapPath, setMapPath] = useState(null);
   const [mapWalk, setMapWalk] = useState(false);
@@ -91,6 +92,7 @@ export default function Possession({
   const [meetingKey, setMeetingKey] = useState(null);
   const [exterior, setExterior] = useState(false);
   const walkCmdRef = useRef({ active: false, path: [], idx: 0 });
+  const pendingCrossFloorRef = useRef(null);
   const mapRef = useRef(null);
 
   const rootRef = useRef(null);
@@ -305,22 +307,61 @@ export default function Possession({
       walkCmdRef.current.stuck = 0;
       walkCmdRef.current.pose = null;
     }
+    if (!quiet) pendingCrossFloorRef.current = null;
     setMapWalk(false);
     setMapProgress(null);
     if (!quiet) setHint('Stopped');
   }, []);
 
   const clearRoute = useCallback(() => {
+    pendingCrossFloorRef.current = null;
     stopWalk(true);
     setMapDest(null);
     setMapPath(null);
     setMapProgress(null);
   }, [stopWalk]);
 
-  const onMapPick = useCallback((pt) => {
+  useEffect(() => { setMapFloor(floor); }, [floor]);
+
+  const planCrossFloorLeg = useCallback((curWorld, curBlockers, fromPt, targetFloor, targetPt) => {
+    const goUp = targetFloor > curWorld.floor;
+    const stairs = curWorld.stairs || [];
+    const stair = stairs.find((s) => (goUp ? s.dir === 'up' : s.dir === 'down'))
+      || stairs.find((s) => Number.isFinite(s.to) && (goUp ? s.to > curWorld.floor : s.to < curWorld.floor))
+      || stairs[0];
+    if (!stair) return null;
+    const goal = nearestWalkable(curWorld, curBlockers, { x: stair.x, z: stair.z }) || { x: stair.x, z: stair.z };
+    const route = planPath(curWorld, curBlockers, fromPt, goal);
+    return route && route.length ? { route, stair, goal } : null;
+  }, []);
+
+  const onMapPick = useCallback((pt, pickedFloor = world.floor) => {
     if (!pt) return;
     const pose = poseRef.current;
     const from = pose && pose.floor === world.floor ? { x: pose.x, z: pose.z } : { x: spawn.x, z: spawn.z };
+
+    if (pickedFloor !== world.floor) {
+      const targetWorld = worlds.get(pickedFloor);
+      if (!targetWorld) return;
+      const leg = planCrossFloorLeg(world, blockers, from, pickedFloor, pt);
+      if (!leg) {
+        showHint(`No stairs route from Floor ${world.floor} to Floor ${pickedFloor} yet`);
+        return;
+      }
+      pendingCrossFloorRef.current = { floor: pickedFloor, x: pt.x, z: pt.z };
+      stopWalk(true);
+      setMapDest({ x: leg.goal.x, z: leg.goal.z, targetFloor: pickedFloor });
+      setMapPath(leg.route);
+      setMapProgress(0);
+      const len = leg.route.reduce((sum, p, i) => (
+        sum + (i === 0 ? Math.hypot(p.x - from.x, p.z - from.z) : Math.hypot(p.x - leg.route[i - 1].x, p.z - leg.route[i - 1].z))
+      ), 0);
+      setMapLength(len);
+      showHint(`Route via stairs → Floor ${pickedFloor} (${Math.round(len)} m to stairs)`);
+      return;
+    }
+
+    pendingCrossFloorRef.current = null;
     // Snap the click to the nearest walkable spot so furniture/walls still get a
     // sensible destination instead of a dead pick.
     const goal = nearestWalkable(world, blockers, pt);
@@ -342,7 +383,7 @@ export default function Possession({
       sum + (i === 0 ? Math.hypot(p.x - from.x, p.z - from.z) : Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z))
     ), 0);
     setMapLength(len);
-  }, [world, blockers, poseRef, spawn, showHint, stopWalk]);
+  }, [world, worlds, blockers, poseRef, spawn, showHint, stopWalk, planCrossFloorLeg]);
 
   const startWalk = useCallback(() => {
     if (!mapPath || !mapPath.length) return;
@@ -566,8 +607,54 @@ export default function Possession({
       setHover(null);
       setArrange(false);
       setControlsOpen(false);
+      // Continue cross-floor route automatically after climbing the stairs.
+      const pending = pendingCrossFloorRef.current;
+      if (pending) {
+        const nextBlockers = blockersFor(w, applyOverrides(w.items, layoutStore?.[shell]?.[String(to)] || {}, w.bounds));
+        if (to === pending.floor) {
+          pendingCrossFloorRef.current = null;
+          const goal = nearestWalkable(w, nextBlockers, { x: pending.x, z: pending.z });
+          const route = goal ? planPath(w, nextBlockers, spot, goal) : null;
+          if (route && route.length) {
+            const len = route.reduce((sum, p, i) => (
+              sum + (i === 0 ? Math.hypot(p.x - spot.x, p.z - spot.z) : Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z))
+            ), 0);
+            const cmd = walkCmdRef.current;
+            cmd.active = true;
+            cmd.path = route.map((p) => ({ x: p.x, z: p.z }));
+            cmd.idx = 0;
+            cmd.stuck = 0;
+            cmd.progress = 0;
+            cmd.total = Math.max(0.5, len);
+            cmd.pose = null;
+            setMapDest({ x: goal.x, z: goal.z });
+            setMapPath(route);
+            setMapLength(len);
+            setMapWalk(true);
+            showHint(`Arrived Floor ${to} — walking to destination`);
+          }
+        } else {
+          const leg = planCrossFloorLeg(w, nextBlockers, spot, pending.floor, pending);
+          if (leg) {
+            const cmd = walkCmdRef.current;
+            cmd.active = true;
+            cmd.path = leg.route.map((p) => ({ x: p.x, z: p.z }));
+            cmd.idx = 0;
+            cmd.stuck = 0;
+            cmd.progress = 0;
+            cmd.total = Math.max(0.5, 6);
+            cmd.pose = null;
+            setMapDest({ x: leg.goal.x, z: leg.goal.z, targetFloor: pending.floor });
+            setMapPath(leg.route);
+            setMapWalk(true);
+            showHint(`Floor ${to} → continuing via stairs to Floor ${pending.floor}`);
+          } else {
+            pendingCrossFloorRef.current = null;
+          }
+        }
+      }
     }, 620);
-  }, [floor, worlds, showHint]);
+  }, [floor, worlds, showHint, layoutStore, shell, planCrossFloorLeg]);
 
   const handleSelfClick = useCallback(() => { setSwitchOpen(false); setControlsOpen(true); }, []);
 
@@ -801,6 +888,9 @@ export default function Possession({
         agentIds={agentIds}
         mapOpen={mapOpen}
         setMapOpen={setMapOpen}
+        mapFloor={mapFloor}
+        setMapFloor={setMapFloor}
+        worlds={worlds}
         mapDest={mapDest}
         mapPath={mapPath}
         mapWalk={mapWalk}

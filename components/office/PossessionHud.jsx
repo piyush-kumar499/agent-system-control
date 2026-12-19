@@ -387,16 +387,19 @@ export default function PossessionHud({
   characters, hint, hover, fullscreen, inputRef, world, pois, poseRef, liveRef, agentIds, ambientSeats, reducedMotion,
   onCycleCam, onSit, onInteract, onToggleArrange, onResetLayout, onSwitchTo, onOpenAgent,
   onReturnGuide, onExit, onFloorChange, onToggleFullscreen,
-  mapOpen, setMapOpen, mapDest, mapPath, mapWalk, mapProgress, mapLength, onMapPick, onMapStart, onMapStop,
+  mapOpen, setMapOpen, mapFloor, setMapFloor, worlds, mapDest, mapPath, mapWalk, mapProgress, mapLength, onMapPick, onMapStart, onMapStop,
   meetings, meetingActive, onMeeting, onMeetingEnd, exterior, onToggleExterior,
 }) {
   const isGuide = Boolean(activeChar?.isGuide);
   const camLabel = CAM_LABELS[camMode] || camMode;
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [showJoy, setShowJoy] = useState(() => {
     if (typeof window === 'undefined') return true;
     const saved = window.localStorage.getItem('agent_office_show_joystick');
     return saved === null ? true : saved === '1';
   });
+  const viewedMapFloor = mapFloor ?? floor;
+  const viewedMapWorld = worlds?.get?.(viewedMapFloor) || world;
   const toggleJoy = () => {
     setShowJoy((prev) => {
       const next = !prev;
@@ -439,84 +442,90 @@ export default function PossessionHud({
           </button>
         </div>
         <div className="possession-top-actions">
-          <label className="possession-floor-pick">
-            <span>Go to floor</span>
-            <select
-              aria-label="Go to floor"
-              value={floor}
-              onChange={(e) => { onFloorChange(Number(e.target.value)); e.currentTarget.blur(); }}
+          <div className="possession-actions-wrap">
+            <button
+              type="button"
+              className={`possession-icon-btn possession-actions-trigger${actionsOpen ? ' is-active' : ''}`}
+              aria-label="Character actions"
+              aria-expanded={actionsOpen}
+              aria-haspopup="menu"
+              onClick={() => setActionsOpen((v) => !v)}
             >
-              {floorNumbers.map((n) => <option key={n} value={n}>Floor {n}</option>)}
-            </select>
-          </label>
-          {meetings ? (
-            <div className="possession-meetings" role="group" aria-label="Call people together">
-              {meetings.map((m) => (
-                <button
-                  key={m.key}
-                  type="button"
-                  className={`possession-btn possession-btn--meet${meetingActive === m.key ? ' is-active' : ''}`}
-                  aria-label={`${m.label} (gather agents)`}
-                  title={`${m.label} · walk everyone to ${m.roomName}`}
-                  onClick={() => onMeeting(m.key)}
-                >
-                  {m.label}
-                </button>
-              ))}
-              {meetingActive ? (
-                <button type="button" className="possession-btn possession-btn--end" aria-label="End meeting" onClick={onMeetingEnd}>
-                  End
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-          {isGuide ? (
-            <button type="button" className="possession-btn possession-btn--gold" aria-label="Return guide to gate" onClick={onReturnGuide}>
-              Return guide to gate
+              Actions {actionsOpen ? '▴' : '▾'}
             </button>
-          ) : null}
-          <button
-            type="button"
-            className={`possession-icon-btn${showJoy ? ' is-active' : ''}`}
-            aria-label={showJoy ? 'Hide joystick' : 'Show joystick'}
-            aria-pressed={showJoy}
-            title={showJoy ? 'Hide on-screen joystick' : 'Show on-screen joystick'}
-            onClick={toggleJoy}
-          >
-            {showJoy ? 'Pad ON' : 'Pad OFF'}
-          </button>
-          <button
-            type="button"
-            className={`possession-icon-btn${exterior ? ' is-active' : ''}`}
-            aria-label={exterior ? 'Hide building exterior' : 'Show building exterior'}
-            aria-pressed={Boolean(exterior)}
-            title={exterior ? 'Showing the full building · click for inside view' : 'Show the full building exterior'}
-            onClick={onToggleExterior}
-          >
-            {exterior ? 'Building' : 'Inside'}
-          </button>
-          <button
-            type="button"
-            className={`possession-icon-btn${switchOpen ? ' is-active' : ''}`}
-            aria-label="Character switcher"
-            aria-expanded={switchOpen}
-            title="Switch character (Tab)"
-            onClick={toggleSwitch}
-          >
-            Switch
-          </button>
-          <button
-            type="button"
-            className="possession-icon-btn"
-            aria-label="Fullscreen"
-            title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-            onClick={onToggleFullscreen}
-          >
-            {fullscreen ? '⤢' : '⛶'}
-          </button>
-          <button type="button" className="possession-icon-btn possession-icon-btn--exit" aria-label="Exit possession" onClick={onExit}>
-            Exit
-          </button>
+            {actionsOpen ? (
+              <div className="possession-actions-popover" role="menu" aria-label="Character actions menu">
+                <div className="office-menu-section">Move</div>
+                <label className="possession-actions-floor">
+                  <span>Floor</span>
+                  <select
+                    aria-label="Go to floor"
+                    value={floor}
+                    onChange={(e) => { onFloorChange(Number(e.target.value)); e.currentTarget.blur(); setActionsOpen(false); }}
+                  >
+                    {floorNumbers.map((n) => <option key={n} value={n}>Floor {n}</option>)}
+                  </select>
+                </label>
+                <button type="button" role="menuitem" onClick={() => { setMapFloor?.(floor); setMapOpen(true); setActionsOpen(false); }}>
+                  Open floor map <span>M</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { onSit(); setActionsOpen(false); }}>
+                  {status.seated ? 'Stand up' : 'Sit nearby'} <span>E</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { onInteract(); setActionsOpen(false); }}>
+                  Interact <span>E</span>
+                </button>
+                <div className="office-menu-divider" />
+                <div className="office-menu-section">Character &amp; View</div>
+                <button type="button" role="menuitem" onClick={() => { onCycleCam(); setActionsOpen(false); }}>
+                  Camera: {camLabel} <span>V</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { toggleSwitch(); setActionsOpen(false); }}>
+                  Switch character <span>Tab</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { onToggleArrange(); setActionsOpen(false); }}>
+                  {arrange ? 'Exit arrange' : 'Arrange furniture'} <span>F</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { toggleJoy(); }}>
+                  On-screen joystick <span>{showJoy ? 'ON' : 'OFF'}</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { onToggleExterior(); setActionsOpen(false); }}>
+                  Building exterior <span>{exterior ? 'ON' : 'OFF'}</span>
+                </button>
+                {meetings?.length ? (
+                  <>
+                    <div className="office-menu-divider" />
+                    <div className="office-menu-section">Gather</div>
+                    {meetings.map((m) => (
+                      <button key={m.key} type="button" role="menuitem" onClick={() => { onMeeting(m.key); setActionsOpen(false); }}>
+                        {m.label}{meetingActive === m.key ? ' ✓' : ''}
+                      </button>
+                    ))}
+                    {meetingActive ? (
+                      <button type="button" role="menuitem" onClick={() => { onMeetingEnd(); setActionsOpen(false); }}>
+                        End meeting
+                      </button>
+                    ) : null}
+                  </>
+                ) : null}
+                {isGuide ? (
+                  <>
+                    <div className="office-menu-divider" />
+                    <button type="button" role="menuitem" onClick={() => { onReturnGuide(); setActionsOpen(false); }}>
+                      Return guide to gate
+                    </button>
+                  </>
+                ) : null}
+                <div className="office-menu-divider" />
+                <button type="button" role="menuitem" onClick={() => { onToggleFullscreen(); setActionsOpen(false); }}>
+                  {fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                </button>
+                <button type="button" role="menuitem" className="is-danger" onClick={() => { setActionsOpen(false); onExit(); }}>
+                  Exit walk mode <span>Esc</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -661,25 +670,43 @@ export default function PossessionHud({
           <section className="possession-map-panel" aria-label={`Floor ${floor} map`}>
             <header className="possession-map-head">
               <div>
-                <strong>Floor {floor} map</strong>
-                <span>{status.loc || 'Office'} · click any open spot to plan a walk</span>
+                <strong>Floor {viewedMapFloor} map</strong>
+                <span>
+                  {viewedMapFloor === floor
+                    ? `${status.loc || 'Office'} · click any open spot to plan a walk`
+                    : `Click any spot on Floor ${viewedMapFloor} — character will take the stairs from Floor ${floor}`}
+                </span>
+              </div>
+              <div className="possession-map-floors" role="tablist" aria-label="Choose floor">
+                {floorNumbers.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    role="tab"
+                    aria-selected={viewedMapFloor === n}
+                    className={`possession-map-floor-btn${viewedMapFloor === n ? ' is-active' : ''}`}
+                    onClick={() => setMapFloor?.(n)}
+                  >
+                    F{n}
+                  </button>
+                ))}
               </div>
               <button type="button" className="possession-panel-close" aria-label="Close map" onClick={() => setMapOpen(false)}>×</button>
             </header>
             <div className="possession-map-body">
               <PossessionMinimap
-                world={world}
-                floor={floor}
+                world={viewedMapWorld}
+                floor={viewedMapFloor}
                 status={status}
-                pois={pois}
+                pois={viewedMapFloor === floor ? pois : []}
                 poseRef={poseRef}
                 liveRef={liveRef}
-                agentIds={agentIds}
-                ambientSeats={ambientSeats}
+                agentIds={viewedMapFloor === floor ? agentIds : []}
+                ambientSeats={viewedMapFloor === floor ? ambientSeats : []}
                 reducedMotion={reducedMotion}
-                path={mapPath}
-                dest={mapDest}
-                onPick={onMapPick}
+                path={viewedMapFloor === floor ? mapPath : null}
+                dest={viewedMapFloor === (mapDest?.targetFloor || floor) ? mapDest : null}
+                onPick={(pt) => onMapPick(pt, viewedMapFloor)}
                 big
               />
               <aside className="possession-map-side">
@@ -724,21 +751,7 @@ export default function PossessionHud({
         </div>
       ) : null}
 
-      {showJoy ? (
-        <>
-          <Joystick inputRef={inputRef} />
-
-          <div className="possession-touch-actions" role="group" aria-label="Touch actions">
-            <button type="button" className="possession-touch-btn" aria-label="Touch sit or stand" onClick={onSit}>{status.seated ? 'Stand' : 'Sit'}</button>
-            <button type="button" className="possession-touch-btn" aria-label="Touch interact" onClick={onInteract}>Interact</button>
-            <button type="button" className="possession-touch-btn" aria-label="Touch open map" onClick={() => setMapOpen(true)}>Map</button>
-            <button type="button" className="possession-touch-btn" aria-label="Touch cycle view" onClick={onCycleCam}>View</button>
-            <button type="button" className={`possession-touch-btn${arrange ? ' is-active' : ''}`} aria-label="Touch arrange" onClick={onToggleArrange}>Arrange</button>
-            <button type="button" className="possession-touch-btn" aria-label="Touch switch" onClick={toggleSwitch}>Switch</button>
-            <button type="button" className="possession-touch-btn possession-touch-btn--exit" aria-label="Touch exit" onClick={onExit}>Exit</button>
-          </div>
-        </>
-      ) : null}
+      {showJoy ? <Joystick inputRef={inputRef} /> : null}
     </>
   );
 }

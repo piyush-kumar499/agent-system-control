@@ -1366,6 +1366,10 @@ function computePreset(mode, view, floor, floorCount, roomBounds, compactCount =
       position: [0, baseY + 0.5 + 17.2 * k, 1.8 + 18.6 * k],
     };
   }
+  if (floor >= 2) {
+    // Larger multi-compartment department floor (up to 16 compartments): frame the whole grid.
+    return { target: [0, baseY + 0.4, 0], position: [0, baseY + 34.0, 42.0] };
+  }
   // Leave the front gate and Office Guide in frame.
   return { target: [0, baseY + 0.4, 2.0], position: [0, baseY + 21.0, 24.0] };
 }
@@ -1676,16 +1680,42 @@ const CameraRig = forwardRef(function CameraRig(
 const PROC_W = 3 * RW + 4 * 0.16;
 const PROC_D = 2 * RD + 2.6 + 3 * 0.16;
 
-function roomSlot(index, compactCount = 0) {
-  const col = index % 3;
+function floorGridMetrics(roomCount = 6, compactCount = 0) {
   if (compactCount > 0) {
+    const span = compactCount * RW + (compactCount - 1) * 0.16;
+    return { cols: compactCount, rows: 1, w: span + 0.56, d: RD + 2.6 + 0.56, gapX: 0.16, rowGap: 2.6 };
+  }
+  const n = Math.max(1, roomCount || 1);
+  if (n <= 6) {
+    return { cols: 3, rows: 2, w: PROC_W, d: PROC_D, gapX: 0.16, rowGap: 2.6 };
+  }
+  const cols = 4;
+  const rows = Math.ceil(n / cols);
+  const gapX = 0.45;
+  const rowGap = 2.4;
+  const w = cols * RW + (cols + 1) * gapX;
+  const d = rows * RD + (rows - 1) * rowGap + 0.9;
+  return { cols, rows, w, d, gapX, rowGap };
+}
+
+function roomSlot(index, compactCount = 0, totalRooms = 6) {
+  if (compactCount > 0) {
+    const col = index % compactCount;
     const span = compactCount * RW + (compactCount - 1) * 0.16;
     const x0 = -span / 2 + col * (RW + 0.16);
     return { x0, x1: x0 + RW, z0: -RD / 2, z1: RD / 2, cx: x0 + RW / 2, cz: 0, row: 0, col };
   }
-  const x0 = -PROC_W / 2 + 0.16 + col * (RW + 0.16);
-  const row = Math.floor(index / 3);
-  const z0 = row === 0 ? PROC_D / 2 - 0.16 - RD : -PROC_D / 2 + 0.16;
+  const m = floorGridMetrics(totalRooms, 0);
+  const col = index % m.cols;
+  const row = Math.floor(index / m.cols);
+  if (totalRooms <= 6) {
+    const x0 = -PROC_W / 2 + 0.16 + col * (RW + 0.16);
+    const z0 = row === 0 ? PROC_D / 2 - 0.16 - RD : -PROC_D / 2 + 0.16;
+    return { x0, x1: x0 + RW, z0, z1: z0 + RD, cx: x0 + RW / 2, cz: z0 + RD / 2, row, col };
+  }
+  const x0 = -m.w / 2 + m.gapX + col * (RW + m.gapX);
+  const startZ = m.d / 2 - 0.45 - RD;
+  const z0 = startZ - row * (RD + m.rowGap);
   return { x0, x1: x0 + RW, z0, z1: z0 + RD, cx: x0 + RW / 2, cz: z0 + RD / 2, row, col };
 }
 
@@ -2371,10 +2401,10 @@ function LiteSeat({ seat, base, onAgent, onHover, onHoverOut, allowClick, talkin
 }
 
 function ProcRoom({
-  room, index, floorNo, base, mode, selected, hovered, compactCount,
+  room, index, floorNo, base, mode, selected, hovered, compactCount, totalRooms = 6,
   onRoom, onAgent, onHover, onHoverOut, allowClick, reducedMotion,
 }) {
-  const slot = useMemo(() => roomSlot(index, compactCount), [index, compactCount]);
+  const slot = useMemo(() => roomSlot(index, compactCount, totalRooms), [index, compactCount, totalRooms]);
   const usable = useMemo(
     () => ({ x0: slot.x0 + 0.58, x1: slot.x1 - 0.58, z0: slot.z0 + 0.6, z1: slot.z1 - 0.58 }),
     [slot],
@@ -2937,8 +2967,9 @@ function ProcFloor({
   // Only treat empty upper floors as open-plan studios; floors with assigned
   // department rooms always render their full room grid, desks, and agents.
   const openPlan = floorNo >= 2 && rooms.length === 0;
+  const gridM = floorGridMetrics(rooms.length, compactCount);
   const corridorZ = compact ? COMPACT_ROW_Z : 0;
-  const slabWidth = compact ? rooms.length * RW + (rooms.length - 1) * 0.16 + 0.64 : PROC_W + 0.56;
+  const slabWidth = compact ? rooms.length * RW + (rooms.length - 1) * 0.16 + 0.64 : gridM.w + 0.8;
   const isExecHall = floorNo === 1 && !emptySafe(rooms);
   let slab;
   if (compact) {
@@ -2953,7 +2984,7 @@ function ProcFloor({
       slab = { position: [0, base - 0.15, 1.3], args: [slabWidth, 0.3, RD + 2.6 + 0.56] };
     }
   } else {
-    slab = { position: [0, base - 0.15, 0], args: [PROC_W + 0.56, 0.3, PROC_D + 0.56] };
+    slab = { position: [0, base - 0.15, 0], args: [gridM.w + 0.8, 0.3, gridM.d + 0.8] };
   }
   const emptyFloor = rooms.length === 0;
   return (
@@ -3028,6 +3059,7 @@ function ProcFloor({
                 selected={selected}
                 hovered={false}
                 compactCount={compactCount}
+                totalRooms={rooms.length}
                 onRoom={onRoom}
                 onAgent={onAgent}
                 onHover={onHover}
@@ -3205,7 +3237,7 @@ const Office3D = forwardRef(function Office3D(
     const f = floors.find((x) => x.number === selectedFloor);
     const idx = f ? f.rooms.findIndex((r) => r.id === activeServerRoom.id) : -1;
     if (idx < 0) return null;
-    const slot = roomSlot(idx, compactCount);
+    const slot = roomSlot(idx, compactCount, f?.rooms?.length || 6);
     return {
       key: `proc:${selectedFloor}:${activeServerRoom.id}`,
       cx: slot.cx,

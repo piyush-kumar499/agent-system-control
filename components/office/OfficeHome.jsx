@@ -43,6 +43,8 @@ const HUD_ICONS = {
   expand: <><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" /></>,
   collapse: <><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" /></>,
   refresh: <><path d="M20 11a8 8 0 1 0 2 5.3" /><path d="M20 4v7h-7" /></>,
+  dots: <><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></>,
+  power: <><path d="M12 2v10M18.36 6.64a9 9 0 1 1-12.73 0" /></>,
 };
 
 function canUseWebGL() {
@@ -102,8 +104,12 @@ export default function OfficeHome() {
   const [autoRotate, setAutoRotate] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [powerBusy, setPowerBusy] = useState(false);
+  const [powerOverride, setPowerOverride] = useState(null);
   const viewerRef = useRef(null);
   const stageRef = useRef(null);
+  const menuWrapRef = useRef(null);
   const initialised = useRef(false);
   const shellMounted = useRef(false);
   const searchWrapRef = useRef(null);
@@ -126,11 +132,14 @@ export default function OfficeHome() {
     viewerRef.current?.autoRotate?.(autoRotate);
   }, [autoRotate, mode]);
 
-  // Close search dropdown on outside click.
+  // Close search dropdown & 3D actions menu on outside click.
   useEffect(() => {
     const onDown = (e) => {
       if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
         setSearchOpen(false);
+      }
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target)) {
+        setMenuOpen(false);
       }
     };
     window.addEventListener('pointerdown', onDown);
@@ -236,9 +245,30 @@ export default function OfficeHome() {
 
   const counters = summary.data?.counters || {};
   const pipeline = summary.data?.pipeline || {};
+  const officeEnabled = powerOverride !== null ? powerOverride : summary.data?.officeEnabled !== false;
   const pending = approvals.data || [];
   const escalationsList = escalations.data || [];
   const pendingCount = pending.length + escalationsList.length;
+
+  const toggleOfficePower = useCallback(async () => {
+    const next = !officeEnabled;
+    if (!next && !window.confirm('Turn OFF the entire office? All agents, CEO, Manager, and scheduled tasks will pause until turned back ON.')) {
+      return;
+    }
+    setPowerBusy(true);
+    setActionError(null);
+    setPowerOverride(next);
+    try {
+      await api('/api/office/power', { method: 'POST', body: { enabled: next } });
+      await summary.reload();
+    } catch (err) {
+      setPowerOverride(null);
+      setActionError(err);
+    } finally {
+      setPowerBusy(false);
+      setPowerOverride(null);
+    }
+  }, [officeEnabled, summary]);
 
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
@@ -481,9 +511,24 @@ export default function OfficeHome() {
               <option value="floor">Floor {currentFloor.number}</option>
               <option value="room">Room</option>
             </select>
+            <button
+              type="button"
+              className={`office-power-btn${officeEnabled ? ' is-on' : ' is-off'}`}
+              disabled={powerBusy}
+              aria-pressed={officeEnabled}
+              onClick={toggleOfficePower}
+              title={officeEnabled ? 'Click to pause the entire office (all agents, CEO, manager)' : 'Click to wake up the office and resume tasks'}
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {HUD_ICONS.power}
+              </svg>
+              <span>{powerBusy ? 'Saving…' : officeEnabled ? 'Office ON' : 'Office OFF'}</span>
+            </button>
             <select value={currentFloor.number} onChange={(e) => changeFloor(Number(e.target.value))} aria-label="Floor">
               {floorOptions.map((f) => (
-                <option key={f.number} value={f.number}>Floor {f.number}</option>
+                <option key={f.number} value={f.number}>
+                  Floor {f.number}{f.label ? ` · ${f.label}` : ''}
+                </option>
               ))}
             </select>
             <button type="button" className="btn-ghost" onClick={refreshAll} disabled={refreshing} title="Refresh office data">
@@ -504,6 +549,11 @@ export default function OfficeHome() {
           <Link href="/activity"><span><strong>{counters.errors24h ?? 0}</strong> errors / 24h</span></Link>
         </div>
 
+        {!officeEnabled ? (
+          <div className="office-paused-banner" role="status">
+            <strong>Office system is OFF</strong> — all agents, CEO, Manager, and scheduled tasks are paused. Toggle <strong>Office ON</strong> above to wake everyone up.
+          </div>
+        ) : null}
         {summary.error ? (
           <p className="error">Could not reach the office server ({summary.error.message}). Showing last known state.</p>
         ) : null}
@@ -538,35 +588,46 @@ export default function OfficeHome() {
                 </div>
               </div>
 
-              <div className="office-toolbar" role="toolbar" aria-label="Camera controls">
-                <HudButton label="Zoom in (+)" icon="in" onClick={zoomIn} />
-                <HudButton label="Zoom out (-)" icon="out" onClick={zoomOut} />
-                <span className="office-tool-divider" aria-hidden="true" />
-                <HudButton label="Orbit left (Q)" icon="left" onClick={() => rotate(-Math.PI / 4)} />
-                <HudButton label="Orbit right (E)" icon="right" onClick={() => rotate(Math.PI / 4)} />
-                <span className="office-tool-divider" aria-hidden="true" />
-                <HudButton label="Isometric view" icon="iso" onClick={isoView} />
-                <HudButton label="Front view" icon="front" onClick={frontView} />
-                <HudButton label="Top-down view (T)" icon="top" onClick={topView} />
-                <HudButton label="Auto-rotate camera" icon="spin" active={autoRotate} onClick={() => setAutoRotate((v) => !v)} />
-                <HudButton label="Reset view (R)" icon="reset" onClick={resetView} />
-                <span className="office-tool-divider" aria-hidden="true" />
+              <div className="office-menu-wrap" ref={menuWrapRef}>
                 <button
                   type="button"
-                  className={`office-tool office-tool--toggle${showShell ? ' is-active' : ''}`}
-                  aria-pressed={showShell}
-                  aria-label={showShell ? 'Hide building exterior' : 'Show building exterior'}
-                  title={showShell ? 'Full building shell on · click to see inside' : 'Show full building shell'}
-                  onClick={() => setShowShell((v) => !v)}
+                  className={`office-menu-trigger${menuOpen ? ' is-active' : ''}`}
+                  aria-label="Office actions"
+                  aria-expanded={menuOpen}
+                  aria-haspopup="menu"
+                  title="Camera & view actions"
+                  onClick={() => setMenuOpen((v) => !v)}
                 >
-                  Shell
+                  <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
+                    {HUD_ICONS.dots}
+                  </svg>
                 </button>
-                <HudButton
-                  label={expanded ? 'Exit fullscreen (F)' : 'Expand 3D view (F)'}
-                  icon={expanded ? 'collapse' : 'expand'}
-                  active={expanded}
-                  onClick={() => setExpanded((v) => !v)}
-                />
+                {menuOpen ? (
+                  <div className="office-menu-popover" role="menu" aria-label="Camera and view actions">
+                    <div className="office-menu-section">Camera</div>
+                    <button type="button" role="menuitem" onClick={zoomIn}>Zoom in <span>+</span></button>
+                    <button type="button" role="menuitem" onClick={zoomOut}>Zoom out <span>-</span></button>
+                    <button type="button" role="menuitem" onClick={() => rotate(-Math.PI / 4)}>Orbit left <span>Q</span></button>
+                    <button type="button" role="menuitem" onClick={() => rotate(Math.PI / 4)}>Orbit right <span>E</span></button>
+                    <div className="office-menu-divider" />
+                    <div className="office-menu-section">Views</div>
+                    <button type="button" role="menuitem" onClick={() => { isoView(); setMenuOpen(false); }}>Isometric view</button>
+                    <button type="button" role="menuitem" onClick={() => { frontView(); setMenuOpen(false); }}>Front view</button>
+                    <button type="button" role="menuitem" onClick={() => { topView(); setMenuOpen(false); }}>Top-down view <span>T</span></button>
+                    <button type="button" role="menuitem" onClick={() => { resetView(); setMenuOpen(false); }}>Reset camera <span>R</span></button>
+                    <div className="office-menu-divider" />
+                    <div className="office-menu-section">Display</div>
+                    <button type="button" role="menuitem" onClick={() => { setAutoRotate((v) => !v); setMenuOpen(false); }}>
+                      Auto-rotate <span>{autoRotate ? 'ON' : 'OFF'}</span>
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => { setShowShell((v) => !v); setMenuOpen(false); }}>
+                      Building shell <span>{showShell ? 'ON' : 'OFF'}</span>
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => { setExpanded((v) => !v); setMenuOpen(false); }}>
+                      {expanded ? 'Exit fullscreen' : 'Expand fullscreen'} <span>F</span>
+                    </button>
+                  </div>
+                ) : null}
               </div>
             </div>
           ) : null}
