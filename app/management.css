@@ -131,6 +131,27 @@
 .key-limit-inline { display: flex; gap: 6px; align-items: center; }
 .key-limit-inline input { width: 96px; padding: 5px 8px; font-size: 12px; }
 
+/* Emergency stop */
+.emergency-card { border-color: var(--ui-line-strong); }
+.emergency-card.is-on {
+  border-color: rgba(220, 38, 38, 0.5);
+  background: rgba(220, 38, 38, 0.035);
+}
+.emergency-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.emergency-row strong { font-size: 14px; }
+.emergency-card .notice { margin-top: 10px; }
+
+/* Agent locks and token caps */
+.agent-check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.agent-check input { width: 15px; height: 15px; accent-color: var(--ui-brand); }
+.cap-bar--sm { height: 5px; }
+
 @media (max-width: 960px) {
   .talk-layout { grid-template-columns: 1fr; }
 }

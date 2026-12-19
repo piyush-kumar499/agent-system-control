@@ -10,11 +10,18 @@ export default function SettingsPage() {
   const settings = useApi(() => company.settings(), []);
   const budget = useApi(() => company.budget(), []);
   const health = useApi(() => company.edulariHealth(), []);
+  const capacity = useApi(() => company.capacity(), []);
 
   const [brief, setBrief] = useState('');
   const [name, setName] = useState('');
   const [monthly, setMonthly] = useState('');
   const [autoPublish, setAutoPublish] = useState('1');
+  const [allowance, setAllowance] = useState('0');
+  const [dueHours, setDueHours] = useState('72');
+  const [rebalance, setRebalance] = useState('1');
+  const [emergencyStop, setEmergencyStop] = useState(false);
+  const [stopBusy, setStopBusy] = useState(false);
+  const [stopMessage, setStopMessage] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
 
@@ -23,6 +30,10 @@ export default function SettingsPage() {
     setBrief(settings.data.settings.company_brief || '');
     setName(settings.data.settings.company_name || 'Edulari');
     setAutoPublish(settings.data.settings.auto_publish || '1');
+    setAllowance(String(settings.data.settings.agent_token_allowance ?? '0'));
+    setDueHours(String(settings.data.settings.task_due_hours ?? '72'));
+    setRebalance(settings.data.settings.manager_rebalance ?? '1');
+    setEmergencyStop(settings.data.settings.emergency_stop === '1');
     // The month row is authoritative; settings is only the fallback figure.
     const monthBudget = Number(budget.data?.budgetUsd || 0);
     const standing = Number(settings.data.settings.monthly_budget_usd || 0);
@@ -39,6 +50,9 @@ export default function SettingsPage() {
         company_name: name,
         auto_publish: autoPublish,
         budgetUsd: monthly,
+        agent_token_allowance: Math.max(0, Math.round(Number(allowance) || 0)),
+        task_due_hours: Math.round(Number(dueHours) || 72),
+        manager_rebalance: rebalance,
       });
       await Promise.all([settings.reload(), budget.reload()]);
       setMessage('Saved. The CEO reads the brief on its next cycle.');
@@ -46,6 +60,29 @@ export default function SettingsPage() {
       setMessage(error.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Emergency stop is its own switch: a single confirm, applied immediately.
+  const toggleEmergencyStop = async () => {
+    const next = !emergencyStop;
+    const ok = window.confirm(
+      next
+        ? 'Emergency stop: halt every agent and the hourly cycle right now?'
+        : 'Lift the emergency stop and let the company resume on its next cycle?',
+    );
+    if (!ok) return;
+    setStopBusy(true);
+    setStopMessage(null);
+    try {
+      const result = await company.saveSettings({ emergency_stop: next ? '1' : '0' });
+      setEmergencyStop(result?.emergency_stop === '1');
+      setStopMessage(next ? 'Emergency stop is ON. Cycles are skipped until you lift it.' : 'Emergency stop lifted.');
+      await settings.reload();
+    } catch (error) {
+      setStopMessage(error.message);
+    } finally {
+      setStopBusy(false);
     }
   };
 
@@ -65,6 +102,32 @@ export default function SettingsPage() {
           {settings.data ? (
             <div className="split">
               <div>
+                <Card
+                  title="Emergency stop"
+                  subtitle="One switch for the whole company. While it is on, every agent pauses and the hourly cycle is skipped."
+                  className={emergencyStop ? 'emergency-card is-on' : 'emergency-card'}
+                >
+                  <div className="emergency-row">
+                    <div>
+                      <strong>{emergencyStop ? 'Company is stopped' : 'Company is running'}</strong>
+                      <p className="soft" style={{ fontSize: 12.5, marginTop: 4 }}>
+                        {emergencyStop
+                          ? 'Nothing ships and no model is called until you lift the stop.'
+                          : 'Flip this and confirm to halt all work immediately.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className={emergencyStop ? 'btn' : 'btn btn-danger'}
+                      onClick={toggleEmergencyStop}
+                      disabled={stopBusy}
+                    >
+                      {stopBusy ? 'Updating…' : emergencyStop ? 'Lift emergency stop' : 'Emergency stop'}
+                    </button>
+                  </div>
+                  <Notice tone={emergencyStop ? 'bad' : undefined}>{stopMessage}</Notice>
+                </Card>
+
                 <Card
                   title="Company brief"
                   subtitle="Mission, audience, what we sell, and the goal for the month. Written in your words."
@@ -91,6 +154,31 @@ export default function SettingsPage() {
                       <select value={autoPublish} onChange={(e) => setAutoPublish(e.target.value)}>
                         <option value="1">On — publish after review</option>
                         <option value="0">Off — hold every draft for me</option>
+                      </select>
+                    </Field>
+                    <Field
+                      label="Agent tokens / day"
+                      hint="Fixed allowance per agent, floored at 1,000,000. 0 derives it from provider capacity ÷ roster."
+                    >
+                      <input
+                        value={allowance}
+                        onChange={(e) => setAllowance(e.target.value)}
+                        inputMode="numeric"
+                        placeholder="0"
+                      />
+                    </Field>
+                    <Field label="Task window (hours)" hint="Soft due window used for lateness signals, not a cutoff.">
+                      <input
+                        value={dueHours}
+                        onChange={(e) => setDueHours(e.target.value)}
+                        inputMode="numeric"
+                        placeholder="72"
+                      />
+                    </Field>
+                    <Field label="Manager rebalancing" hint="On: Manager may move unlocked agents to balance capacity.">
+                      <select value={rebalance} onChange={(e) => setRebalance(e.target.value)}>
+                        <option value="1">On</option>
+                        <option value="0">Off</option>
                       </select>
                     </Field>
                   </div>
@@ -125,6 +213,47 @@ export default function SettingsPage() {
               </div>
 
               <div>
+                <Card title="Today's tokens" subtitle="Resets at IST midnight. Counts prompt + completion.">
+                  {capacity.data ? (
+                    <>
+                      {!capacity.data.unlimited ? (
+                        <div className={`bar${capacity.data.totalUsed >= capacity.data.totalCapacity ? ' is-warn' : ''}`}>
+                          <i
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.round((capacity.data.totalUsed / Math.max(1, capacity.data.totalCapacity)) * 100),
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      ) : null}
+                      <div className="kv" style={{ marginTop: 14 }}>
+                        <div>
+                          <span>Used</span>
+                          <strong>{(capacity.data.totalUsed || 0).toLocaleString()}</strong>
+                        </div>
+                        <div>
+                          <span>Capacity</span>
+                          <strong>
+                            {capacity.data.unlimited ? 'Unlimited' : (capacity.data.totalCapacity || 0).toLocaleString()}
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Per-agent share</span>
+                          <strong>{(capacity.data.defaultAllowance || 0).toLocaleString()}</strong>
+                        </div>
+                      </div>
+                      <p className="soft" style={{ fontSize: 12, marginTop: 10 }}>
+                        Keys at their daily limit are skipped and work rotates to the next provider. Agents with no
+                        headroom pause until midnight; nearly finished tasks may borrow spare tokens from idle agents.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="soft">Loading…</p>
+                  )}
+                </Card>
+
                 <Card title="This month" subtitle={`Resets 1st of next month (IST)`}>
                   {budget.data ? (
                     <>
