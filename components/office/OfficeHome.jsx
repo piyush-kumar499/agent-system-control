@@ -61,10 +61,10 @@ function HudButton({ label, icon, onClick }) {
 
 export default function OfficeHome() {
   const router = useRouter();
-  const summary = useOfficePoll('/api/office/summary', 6000);
-  const approvals = useOfficePoll('/api/approvals', 8000);
-  const escalations = useOfficePoll('/api/escalations', 8000);
-  const activity = useOfficePoll('/api/office/activity?limit=12', 8000);
+  const summary = useOfficePoll('/api/office/summary', 15000);
+  const approvals = useOfficePoll('/api/approvals', 30000);
+  const escalations = useOfficePoll('/api/escalations', 30000);
+  const activity = useOfficePoll('/api/office/activity?limit=12', 30000);
 
   const [view, setView] = useState('floor');
   const [floor, setFloor] = useState(1);

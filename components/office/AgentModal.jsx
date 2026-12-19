@@ -17,8 +17,8 @@ export default function AgentModal({ agent, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
-  const work = useOfficePoll(`/api/office/work?agentId=${encodeURIComponent(agent.id)}&limit=20`, 10000);
-  const activity = useOfficePoll(`/api/office/activity?agentId=${encodeURIComponent(agent.id)}&limit=10`, 10000);
+  const work = useOfficePoll(`/api/office/work?agentId=${encodeURIComponent(agent.id)}&limit=20`, 30000);
+  const activity = useOfficePoll(`/api/office/activity?agentId=${encodeURIComponent(agent.id)}&limit=10`, 30000);
 
   useEffect(() => {
     setForm({
