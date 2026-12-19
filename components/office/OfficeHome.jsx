@@ -246,6 +246,11 @@ export default function OfficeHome() {
   const counters = summary.data?.counters || {};
   const pipeline = summary.data?.pipeline || {};
   const officeEnabled = powerOverride !== null ? powerOverride : summary.data?.officeEnabled !== false;
+  useEffect(() => {
+    if (powerOverride !== null && summary.data?.officeEnabled === powerOverride) {
+      setPowerOverride(null);
+    }
+  }, [powerOverride, summary.data?.officeEnabled]);
   const pending = approvals.data || [];
   const escalationsList = escalations.data || [];
   const pendingCount = pending.length + escalationsList.length;
@@ -259,14 +264,15 @@ export default function OfficeHome() {
     setActionError(null);
     setPowerOverride(next);
     try {
-      await api('/api/office/power', { method: 'POST', body: { enabled: next } });
+      const res = await api('/api/office/power', { method: 'POST', body: { enabled: next } });
+      const confirmed = typeof res?.enabled === 'boolean' ? res.enabled : next;
+      setPowerOverride(confirmed);
       await summary.reload();
     } catch (err) {
       setPowerOverride(null);
       setActionError(err);
     } finally {
       setPowerBusy(false);
-      setPowerOverride(null);
     }
   }, [officeEnabled, summary]);
 
@@ -368,7 +374,8 @@ export default function OfficeHome() {
       } else if (key === '-') {
         viewerRef.current?.dolly(1.25);
       } else if (key === 'escape') {
-        if (selectedAgent) setAgentId(null);
+        if (menuOpen) setMenuOpen(false);
+        else if (selectedAgent) setAgentId(null);
         else if (expanded) setExpanded(false);
         else if (view === 'room') setView('floor');
         else if (view === 'floor') setView('company');
@@ -382,7 +389,7 @@ export default function OfficeHome() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [is3d, possessing, selectedAgent, expanded, view, floorOptions, changeFloor]);
+  }, [is3d, possessing, menuOpen, selectedAgent, expanded, view, floorOptions, changeFloor]);
 
   // Smooth zoom always dollies the camera without hijacking the active view.
   const zoomIn = () => viewerRef.current?.dolly(0.78);

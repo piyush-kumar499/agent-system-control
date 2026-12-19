@@ -350,7 +350,7 @@ export default function Possession({
       }
       pendingCrossFloorRef.current = { floor: pickedFloor, x: pt.x, z: pt.z };
       stopWalk(true);
-      setMapDest({ x: leg.goal.x, z: leg.goal.z, targetFloor: pickedFloor });
+      setMapDest({ x: leg.goal.x, z: leg.goal.z, targetFloor: pickedFloor, targetX: pt.x, targetZ: pt.z });
       setMapPath(leg.route);
       setMapProgress(0);
       const len = leg.route.reduce((sum, p, i) => (
@@ -722,6 +722,11 @@ export default function Possession({
       if (code === 'KeyF') {
         e.preventDefault();
         if (!e.repeat) actionsRef.current.toggleArrange();
+        return;
+      }
+      if (code === 'KeyM') {
+        e.preventDefault();
+        if (!e.repeat) setMapOpenSafe(!mapOpenRef.current);
         return;
       }
       if (code === 'KeyV') {

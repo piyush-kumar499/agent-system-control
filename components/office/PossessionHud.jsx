@@ -393,6 +393,24 @@ export default function PossessionHud({
   const isGuide = Boolean(activeChar?.isGuide);
   const camLabel = CAM_LABELS[camMode] || camMode;
   const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsWrapRef = useRef(null);
+  useEffect(() => {
+    if (!actionsOpen) return undefined;
+    const onDown = (e) => {
+      if (actionsWrapRef.current && !actionsWrapRef.current.contains(e.target)) {
+        setActionsOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setActionsOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [actionsOpen]);
   const [showJoy, setShowJoy] = useState(() => {
     if (typeof window === 'undefined') return true;
     const saved = window.localStorage.getItem('agent_office_show_joystick');
@@ -442,7 +460,7 @@ export default function PossessionHud({
           </button>
         </div>
         <div className="possession-top-actions">
-          <div className="possession-actions-wrap">
+          <div className="possession-actions-wrap" ref={actionsWrapRef}>
             <button
               type="button"
               className={`possession-icon-btn possession-actions-trigger${actionsOpen ? ' is-active' : ''}`}
@@ -705,7 +723,15 @@ export default function PossessionHud({
                 ambientSeats={viewedMapFloor === floor ? ambientSeats : []}
                 reducedMotion={reducedMotion}
                 path={viewedMapFloor === floor ? mapPath : null}
-                dest={viewedMapFloor === (mapDest?.targetFloor || floor) ? mapDest : null}
+                dest={
+                  mapDest
+                    ? (mapDest.targetFloor && viewedMapFloor === mapDest.targetFloor
+                      ? { x: mapDest.targetX ?? mapDest.x, z: mapDest.targetZ ?? mapDest.z }
+                      : viewedMapFloor === floor
+                        ? { x: mapDest.x, z: mapDest.z }
+                        : null)
+                    : null
+                }
                 onPick={(pt) => onMapPick(pt, viewedMapFloor)}
                 big
               />
