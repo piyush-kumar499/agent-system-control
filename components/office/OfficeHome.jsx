@@ -1,8 +1,9 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Shell from '@/components/Shell';
 import { api } from '@/lib/api';
 import { useOfficePoll, STATE_LABELS, money } from '@/lib/office';
@@ -29,6 +30,21 @@ const PIPELINE = [
   ['published', 'Published'],
 ];
 
+const HUD_ICONS = {
+  in: <><circle cx="11" cy="11" r="7" /><path d="M11 8v6M8 11h6M20.5 20.5L16.3 16.3" /></>,
+  out: <><circle cx="11" cy="11" r="7" /><path d="M8 11h6M20.5 20.5L16.3 16.3" /></>,
+  left: <><path d="M4 12a8 8 0 1 0 2.6-5.9" /><path d="M4 4.5V9h4.5" /></>,
+  right: <><path d="M20 12a8 8 0 1 1-2.6-5.9" /><path d="M20 4.5V9h-4.5" /></>,
+  iso: <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></>,
+  front: <><rect x="4" y="5" width="16" height="14" rx="2" /><path d="M9 19v-5h6v5M8 9h2M14 9h2" /></>,
+  top: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 12h16M12 4v16" /></>,
+  spin: <><path d="M21 12a9 9 0 1 1-3-6.7" /><path d="M21 3v6h-6" /></>,
+  reset: <><path d="M3.5 12a8.5 8.5 0 1 0 2.2-5.7" /><path d="M3.5 4v4.4h4.4" /><circle cx="12" cy="12" r="2" /></>,
+  expand: <><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" /></>,
+  collapse: <><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" /></>,
+  refresh: <><path d="M20 11a8 8 0 1 0 2 5.3" /><path d="M20 4v7h-7" /></>,
+};
+
 function canUseWebGL() {
   if (typeof document === 'undefined') return false;
   try {
@@ -39,20 +55,23 @@ function canUseWebGL() {
   }
 }
 
-const HUD_ICONS = {
-  in: <><circle cx="11" cy="11" r="7" /><path d="M11 8v6M8 11h6M20.5 20.5L16.3 16.3" /></>,
-  out: <><circle cx="11" cy="11" r="7" /><path d="M8 11h6M20.5 20.5L16.3 16.3" /></>,
-  left: <><path d="M4 12a8 8 0 1 0 2.6-5.9" /><path d="M4 4.5V9h4.5" /></>,
-  right: <><path d="M20 12a8 8 0 1 1-2.6-5.9" /><path d="M20 4.5V9h-4.5" /></>,
-  top: <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></>,
-  reset: <><path d="M3.5 12a8.5 8.5 0 1 0 2.2-5.7" /><path d="M3.5 4v4.4h4.4" /><circle cx="12" cy="12" r="2" /></>,
-  shell: <><path d="M3 9.5L12 4l9 5.5v9L12 24l-9-5.5z" /><path d="M3 9.5l9 5.5 9-5.5M12 15v9" /></>,
-};
+function isEditable(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
 
-function HudButton({ label, icon, onClick }) {
+function HudButton({ label, icon, active = false, onClick }) {
   return (
-    <button type="button" className="office-tool" aria-label={label} title={label} onClick={onClick}>
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <button
+      type="button"
+      className={`office-tool${active ? ' is-active' : ''}`}
+      aria-label={label}
+      aria-pressed={active || undefined}
+      title={label}
+      onClick={onClick}
+    >
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {HUD_ICONS[icon]}
       </svg>
     </button>
@@ -72,26 +91,51 @@ export default function OfficeHome() {
   const [mode, setMode] = useState('3d');
   const [agentId, setAgentId] = useState(null);
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [stateFilter, setStateFilter] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [shellMode, setShellMode] = useState(null);
   const [sharedRooms, setSharedRooms] = useState([]);
   const [possessing, setPossessing] = useState(null);
   const [showShell, setShowShell] = useState(false);
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const viewerRef = useRef(null);
+  const stageRef = useRef(null);
   const initialised = useRef(false);
+  const shellMounted = useRef(false);
+  const searchWrapRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  // Only glide camera when the user explicitly toggles the building shell.
+  useEffect(() => {
+    const camApi = viewerRef.current;
+    if (!camApi || typeof camApi.shellAlways !== 'function') return;
+    camApi.shellAlways(showShell);
+    if (!shellMounted.current) {
+      shellMounted.current = true;
+      return;
+    }
+    if (showShell) camApi.company?.();
+    else camApi.reset?.();
+  }, [showShell, mode]);
 
   useEffect(() => {
-    const api = viewerRef.current;
-    if (!api || typeof api.shellAlways !== 'function') return;
-    api.shellAlways(showShell);
-    // Pull back to the whole-building frame when the exterior comes on, and
-    // return to the floor frame when it goes away, so the toggle always reads.
-    if (typeof api.company === 'function') {
-      if (showShell) api.company();
-      else api.reset();
-    }
-  }, [showShell, mode]);
+    viewerRef.current?.autoRotate?.(autoRotate);
+  }, [autoRotate, mode]);
+
+  // Close search dropdown on outside click.
+  useEffect(() => {
+    const onDown = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, []);
 
   const reduced = useMemo(
     () => (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches),
@@ -136,7 +180,7 @@ export default function OfficeHome() {
     [],
   );
   const agents = useMemo(() => allRooms.flatMap((r) => r.desks), [allRooms]);
-  const selectedAgent = agents.find((a) => a.agentId === agentId);
+  const selectedAgent = agents.find((a) => (a.agentId || a.id) === agentId);
   const focusedRoom = useMemo(() => {
     if (!roomFocus) return null;
     const server = allRooms.find((r) => r.id === roomFocus.id && r.floor === roomFocus.floor);
@@ -145,6 +189,21 @@ export default function OfficeHome() {
     if (phys) return { ...phys, floor: roomFocus.floor, desks: [], physical: true };
     return null;
   }, [roomFocus, allRooms, physicalRooms]);
+
+  // Live search matches for dropdown (agents + rooms).
+  const searchMatches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return { agents: [], rooms: [] };
+    const matchedAgents = allRooms.flatMap((room) =>
+      room.desks
+        .filter((d) => `${d.name} ${d.subject} ${d.state} ${room.name}`.toLowerCase().includes(q))
+        .map((d) => ({ ...d, roomId: room.id, roomName: room.name, floor: room.floor })),
+    ).slice(0, 8);
+    const matchedRooms = allRooms
+      .filter((r) => `${r.name} ${r.subject}`.toLowerCase().includes(q))
+      .slice(0, 4);
+    return { agents: matchedAgents, rooms: matchedRooms };
+  }, [query, allRooms]);
 
   // If the focused room or selected floor disappears after a layout refresh, recover cleanly.
   useEffect(() => {
@@ -181,6 +240,15 @@ export default function OfficeHome() {
   const escalationsList = escalations.data || [];
   const pendingCount = pending.length + escalationsList.length;
 
+  const refreshAll = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([summary.reload(), approvals.reload(), escalations.reload(), activity.reload()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [summary, approvals, escalations, activity]);
+
   const doApproval = async (id, action) => {
     setBusy(`${id}:${action}`);
     setActionError(null);
@@ -194,23 +262,26 @@ export default function OfficeHome() {
     }
   };
 
-  const focusRoom = (room, floorNo) => {
+  const focusRoom = useCallback((room, floorNo) => {
     if (!room) return;
     const f = Number(floorNo || room.floor || floor);
     setFloor(f);
     setRoomFocus({ id: room.id, floor: f, physicalOnly: Boolean(room.physical) });
     setView('room');
-  };
+    setSearchOpen(false);
+    searchInputRef.current?.blur();
+    stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [floor]);
 
-  const changeFloor = (next) => {
+  const changeFloor = useCallback((next) => {
     setFloor(next);
     if (roomFocus && roomFocus.floor !== next) {
       setRoomFocus(null);
       if (view === 'room') setView('floor');
     }
-  };
+  }, [roomFocus, view]);
 
-  const changeView = (next) => {
+  const changeView = useCallback((next) => {
     if (next === 'room') {
       const rooms = currentFloor.rooms || [];
       const room = rooms.find((r) => r.id === roomFocus?.id && roomFocus?.floor === currentFloor.number) || rooms[0];
@@ -219,65 +290,87 @@ export default function OfficeHome() {
       return;
     }
     setView(next);
+  }, [currentFloor, roomFocus, focusRoom]);
+
+  const selectAgentFromSearch = (match) => {
+    setFloor(match.floor);
+    setRoomFocus({ id: match.roomId, floor: match.floor, physicalOnly: false });
+    setView('room');
+    setAgentId(match.agentId);
+    setSearchOpen(false);
   };
 
-  const jumpToAgent = (value) => {
-    const q = value.trim().toLowerCase();
-    if (!q) return;
-    const found = agents.find((a) => a.name.toLowerCase().includes(q) || a.subject.toLowerCase().includes(q));
-    if (!found) return;
-    const entry = floors.find((f) => f.rooms.some((r) => r.desks.some((d) => d.agentId === found.agentId)));
-    if (entry) setFloor(entry.number);
-    setView('floor');
-    setAgentId(found.agentId);
-  };
-
-  const handleZoomLevel = (next) => {
-    if (next === 'company') {
-      setView('company');
+  const handleSearchKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      setSearchOpen(false);
+      e.currentTarget.blur();
       return;
     }
-    if (next === 'floor') {
-      setView('floor');
-      return;
-    }
-    if (next === 'room') {
-      const rooms = currentFloor.rooms || [];
-      const room = rooms.find((r) => r.id === roomFocus?.id && roomFocus?.floor === currentFloor.number) || rooms[0];
-      if (room) focusRoom(room, currentFloor.number);
-      else setView('floor');
+    if (e.key === 'Enter') {
+      if (searchMatches.agents.length) {
+        e.preventDefault();
+        selectAgentFromSearch(searchMatches.agents[0]);
+      } else if (searchMatches.rooms.length) {
+        e.preventDefault();
+        focusRoom(searchMatches.rooms[0], searchMatches.rooms[0].floor);
+      }
     }
   };
 
-  const zoomIn = () => {
-    if (view === 'company') {
-      setView('floor');
-      return;
-    }
-    if (view === 'floor') {
-      const rooms = currentFloor.rooms || [];
-      const room = rooms.find((r) => r.id === roomFocus?.id && roomFocus?.floor === currentFloor.number) || rooms[0];
-      if (room) focusRoom(room, currentFloor.number);
-      return;
-    }
-    viewerRef.current?.dolly(0.8);
-  };
+  const is3d = mode === '3d' && webgl;
 
-  const zoomOut = () => {
-    if (view === 'room') {
-      setView('floor');
-      return;
-    }
-    if (view === 'floor') {
-      setView('company');
-      return;
-    }
-    viewerRef.current?.dolly(1.25);
-  };
+  // Global keyboard shortcuts for fast 3D navigation.
+  useEffect(() => {
+    if (!is3d || possessing) return undefined;
+    const onKey = (e) => {
+      if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'r') {
+        setAutoRotate(false);
+        viewerRef.current?.reset();
+      } else if (key === 't') {
+        setAutoRotate(false);
+        viewerRef.current?.top();
+      } else if (key === 'f') {
+        setExpanded((v) => !v);
+      } else if (key === '+' || key === '=') {
+        viewerRef.current?.dolly(0.8);
+      } else if (key === '-') {
+        viewerRef.current?.dolly(1.25);
+      } else if (key === 'escape') {
+        if (selectedAgent) setAgentId(null);
+        else if (expanded) setExpanded(false);
+        else if (view === 'room') setView('floor');
+        else if (view === 'floor') setView('company');
+      } else if (/^[1-9]$/.test(key)) {
+        const n = Number(key);
+        if (floorOptions.some((f) => f.number === n)) {
+          changeFloor(n);
+          setView('floor');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [is3d, possessing, selectedAgent, expanded, view, floorOptions, changeFloor]);
 
-  const rotate = (delta) => viewerRef.current?.rotate(delta);
-  const topView = () => viewerRef.current?.top();
-  const resetView = () => viewerRef.current?.reset();
+  // Smooth zoom always dollies the camera without hijacking the active view.
+  const zoomIn = () => viewerRef.current?.dolly(0.78);
+  const zoomOut = () => viewerRef.current?.dolly(1.28);
+  const rotate = (delta) => { setAutoRotate(false); viewerRef.current?.rotate(delta); };
+  const isoView = () => { setAutoRotate(false); viewerRef.current?.iso(); };
+  const frontView = () => { setAutoRotate(false); viewerRef.current?.front(); };
+  const topView = () => { setAutoRotate(false); viewerRef.current?.top(); };
+  const resetView = () => { setAutoRotate(false); viewerRef.current?.reset(); };
+
+  const enterPossess = useCallback((id) => {
+    if (!hasLayout) return;
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    setAgentId(null);
+    setPossessing({ id });
+  }, [hasLayout]);
 
   const officeProps = {
     summary: summary.data,
@@ -287,24 +380,31 @@ export default function OfficeHome() {
     roomFocus,
     reducedMotion: reduced,
     onAgent: setAgentId,
-    onPossess: (id) => {
-      if (!hasLayout) return;
-      setAgentId(null);
-      setPossessing({ id });
-    },
+    onPossess: enterPossess,
     onRoom: focusRoom,
     onCabin: () => router.push('/approvals'),
     onBrain: () => router.push('/work'),
-    onZoomLevel: handleZoomLevel,
     pending: pendingCount,
-    query,
+    query: stateFilter ? '' : query,
     onShellMode: setShellMode,
     onSharedRooms: setSharedRooms,
   };
 
-  const is3d = mode === '3d' && webgl;
   const floorAgentCount = (currentFloor.rooms || []).reduce((n, r) => n + r.desks.length, 0);
   const showRoster = view !== 'company' || floors.length <= 1;
+
+  // Filtered rooms for the roster panel (respects state filter & search query).
+  const filteredRosterRooms = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (currentFloor.rooms || []).map((room) => ({
+      ...room,
+      filteredDesks: room.desks.filter((d) => {
+        if (stateFilter && d.state !== stateFilter) return false;
+        if (q && !`${d.name} ${d.subject} ${d.state} ${room.name}`.toLowerCase().includes(q)) return false;
+        return true;
+      }),
+    }));
+  }, [currentFloor.rooms, stateFilter, query]);
 
   return (
     <Shell>
@@ -315,14 +415,69 @@ export default function OfficeHome() {
             <p className="muted">Edulari AI instructors · live from the agent system</p>
           </div>
           <div className="office-controls">
-            <input
-              className="office-search"
-              placeholder="Find an agent or department…"
-              value={query}
-              onChange={(e) => { setQuery(e.target.value); jumpToAgent(e.target.value); }}
-            />
+            <div className="office-search-wrap" ref={searchWrapRef}>
+              <input
+                ref={searchInputRef}
+                className="office-search"
+                placeholder="Find agent or department…"
+                value={query}
+                onFocus={() => setSearchOpen(true)}
+                onChange={(e) => { setQuery(e.target.value); setSearchOpen(true); }}
+                onKeyDown={handleSearchKeyDown}
+                aria-label="Find agent or department"
+              />
+              {query ? (
+                <button
+                  type="button"
+                  className="office-search-clear"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setQuery('');
+                    setSearchOpen(false);
+                    searchInputRef.current?.blur();
+                  }}
+                >
+                  ×
+                </button>
+              ) : null}
+              {searchOpen && query.trim() ? (
+                <div className="office-search-results" role="listbox" aria-label="Search results">
+                  {searchMatches.rooms.map((r) => (
+                    <button
+                      type="button"
+                      key={`room:${r.floor}:${r.id}`}
+                      className="office-search-item"
+                      onClick={() => focusRoom(r, r.floor)}
+                    >
+                      <span className="office-search-tag">Room</span>
+                      <span className="office-search-main">
+                        <strong>{r.name}</strong>
+                        <small>Floor {r.floor} · {r.desks.length} agents</small>
+                      </span>
+                    </button>
+                  ))}
+                  {searchMatches.agents.map((a) => (
+                    <button
+                      type="button"
+                      key={`agent:${a.agentId}`}
+                      className="office-search-item"
+                      onClick={() => selectAgentFromSearch(a)}
+                    >
+                      <span className={`dot dot-${a.state}`} aria-hidden="true" />
+                      <span className="office-search-main">
+                        <strong>{a.name}</strong>
+                        <small>{a.roomName} · Floor {a.floor} · {STATE_LABELS[a.state] || a.state}</small>
+                      </span>
+                    </button>
+                  ))}
+                  {!searchMatches.agents.length && !searchMatches.rooms.length ? (
+                    <div className="office-search-empty">No matching agents or rooms.</div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
             <select value={view} onChange={(e) => changeView(e.target.value)} aria-label="Office view">
-              <option value="company">Company</option>
+              <option value="company">Building</option>
               <option value="floor">Floor {currentFloor.number}</option>
               <option value="room">Room</option>
             </select>
@@ -331,69 +486,111 @@ export default function OfficeHome() {
                 <option key={f.number} value={f.number}>Floor {f.number}</option>
               ))}
             </select>
+            <button type="button" className="btn-ghost" onClick={refreshAll} disabled={refreshing} title="Refresh office data">
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </button>
             <button type="button" className="btn-ghost" onClick={() => switchMode(mode === '3d' ? '2d' : '3d')}>
-              {mode === '3d' ? '2D fallback' : '3D office'}
+              {mode === '3d' ? '2D map' : '3D office'}
             </button>
           </div>
         </header>
 
         <div className="office-counters">
-          <a href="/agents"><span><strong>{counters.agents ?? 0}</strong> agents</span></a>
+          <Link href="/agents"><span><strong>{counters.agents ?? 0}</strong> agents</span></Link>
           <span><strong>{counters.working ?? 0}</strong> working now</span>
           <span><strong>{counters.blogsPublished ?? 0}</strong> blogs today</span>
-          <a href="/owner"><span><strong>{counters.pendingApprovals ?? 0}</strong> awaiting approval</span></a>
+          <Link href="/owner"><span><strong>{counters.pendingApprovals ?? 0}</strong> awaiting approval</span></Link>
           <span><strong>{money(counters.spendToday)}</strong> / {money(counters.globalCap)} spend today</span>
-          <a href="/activity"><span><strong>{counters.errors24h ?? 0}</strong> errors / 24h</span></a>
+          <Link href="/activity"><span><strong>{counters.errors24h ?? 0}</strong> errors / 24h</span></Link>
         </div>
 
+        {summary.error ? (
+          <p className="error">Could not reach the office server ({summary.error.message}). Showing last known state.</p>
+        ) : null}
         {actionError ? <p className="error">{actionError.message}</p> : null}
 
-        <div className={`office-stage office-stage--${mode}`}>
-          {!possessing ? (is3d ? <Office3D {...officeProps} apiRef={viewerRef} /> : <Office2D {...officeProps} />) : <div className="office-possessing-placeholder" aria-hidden="true" />}
+        <div ref={stageRef} className={`office-stage office-stage--${mode}${expanded ? ' is-expanded' : ''}`}>
+          {!possessing
+            ? (is3d ? <Office3D {...officeProps} apiRef={viewerRef} /> : <Office2D {...officeProps} />)
+            : <div className="office-possessing-placeholder" aria-hidden="true" />}
 
           {is3d && hasLayout ? (
-            <>
-              <nav className="office-breadcrumb" aria-label="Office location">
-                <button type="button" className={view === 'company' ? 'is-active' : ''} onClick={() => setView('company')}>Building</button>
-                <span aria-hidden="true">/</span>
-                <button type="button" className={view === 'floor' ? 'is-active' : ''} onClick={() => setView('floor')}>Floor {currentFloor.number}</button>
-                {focusedRoom ? (
-                  <>
-                    <span aria-hidden="true">/</span>
-                    <button type="button" className={view === 'room' ? 'is-active' : ''} onClick={() => focusRoom(focusedRoom, focusedRoom.floor)}>
-                      {focusedRoom.name}
-                    </button>
-                  </>
-                ) : null}
-              </nav>
+            <div className="office-hud-top">
+              <div className="office-hud-left">
+                <nav className="office-breadcrumb" aria-label="Office location">
+                  <button type="button" className={view === 'company' ? 'is-active' : ''} onClick={() => setView('company')}>Building</button>
+                  <span aria-hidden="true">/</span>
+                  <button type="button" className={view === 'floor' ? 'is-active' : ''} onClick={() => setView('floor')}>Floor {currentFloor.number}</button>
+                  {focusedRoom ? (
+                    <>
+                      <span aria-hidden="true">/</span>
+                      <button type="button" className={view === 'room' ? 'is-active' : ''} onClick={() => focusRoom(focusedRoom, focusedRoom.floor)}>
+                        {focusedRoom.name}
+                      </button>
+                    </>
+                  ) : null}
+                </nav>
+                <div className="office-live-pill" aria-label="Live office status">
+                  <i className={`live-dot${summary.error ? ' is-err' : ''}`} />
+                  <span>{counters.working ?? 0} active</span>
+                  {counters.error > 0 ? <span className="pill-bad">· {counters.error} err</span> : null}
+                  {counters.waiting > 0 ? <span className="pill-warn">· {counters.waiting} wait</span> : null}
+                </div>
+              </div>
 
               <div className="office-toolbar" role="toolbar" aria-label="Camera controls">
-                <HudButton label="Zoom in" icon="in" onClick={zoomIn} />
-                <HudButton label="Zoom out" icon="out" onClick={zoomOut} />
+                <HudButton label="Zoom in (+)" icon="in" onClick={zoomIn} />
+                <HudButton label="Zoom out (-)" icon="out" onClick={zoomOut} />
                 <span className="office-tool-divider" aria-hidden="true" />
-                <HudButton label="Rotate left" icon="left" onClick={() => rotate(-Math.PI / 4)} />
-                <HudButton label="Rotate right" icon="right" onClick={() => rotate(Math.PI / 4)} />
-                <HudButton label="Top view" icon="top" onClick={topView} />
-                <HudButton label="Reset view" icon="reset" onClick={resetView} />
+                <HudButton label="Orbit left (Q)" icon="left" onClick={() => rotate(-Math.PI / 4)} />
+                <HudButton label="Orbit right (E)" icon="right" onClick={() => rotate(Math.PI / 4)} />
+                <span className="office-tool-divider" aria-hidden="true" />
+                <HudButton label="Isometric view" icon="iso" onClick={isoView} />
+                <HudButton label="Front view" icon="front" onClick={frontView} />
+                <HudButton label="Top-down view (T)" icon="top" onClick={topView} />
+                <HudButton label="Auto-rotate camera" icon="spin" active={autoRotate} onClick={() => setAutoRotate((v) => !v)} />
+                <HudButton label="Reset view (R)" icon="reset" onClick={resetView} />
+                <span className="office-tool-divider" aria-hidden="true" />
                 <button
                   type="button"
                   className={`office-tool office-tool--toggle${showShell ? ' is-active' : ''}`}
                   aria-pressed={showShell}
                   aria-label={showShell ? 'Hide building exterior' : 'Show building exterior'}
-                  title={showShell ? 'Full building shell on · click to see inside' : 'Show the full building shell'}
+                  title={showShell ? 'Full building shell on · click to see inside' : 'Show full building shell'}
                   onClick={() => setShowShell((v) => !v)}
                 >
                   Shell
                 </button>
+                <HudButton
+                  label={expanded ? 'Exit fullscreen (F)' : 'Expand 3D view (F)'}
+                  icon={expanded ? 'collapse' : 'expand'}
+                  active={expanded}
+                  onClick={() => setExpanded((v) => !v)}
+                />
               </div>
-              <div className="office-hint">Drag to orbit · right-drag to pan · scroll to zoom</div>
-            </>
+            </div>
           ) : null}
 
-          <div className="office-legend" aria-label="Agent state legend">
-            {Object.entries(STATE_LABELS).map(([key, label]) => (
-              <span key={key}><i className={`dot dot-${key}`} /> {label}</span>
-            ))}
+          <div className="office-hud-bottom">
+            <div className="office-legend" aria-label="Agent state legend">
+              {Object.entries(STATE_LABELS).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`office-legend-btn${stateFilter === key ? ' is-active' : ''}`}
+                  aria-pressed={stateFilter === key}
+                  onClick={() => setStateFilter((cur) => (cur === key ? null : key))}
+                  title={`Filter roster by ${label}`}
+                >
+                  <i className={`dot dot-${key}`} /> {label}
+                </button>
+              ))}
+            </div>
+            {is3d && hasLayout ? (
+              <div className="office-hint">
+                Drag orbit · WASD/Right-drag pan · Q/E rotate · R reset · F expand
+              </div>
+            ) : null}
           </div>
 
           {is3d && view === 'room' && focusedRoom ? (
@@ -409,6 +606,17 @@ export default function OfficeHome() {
                 </div>
                 <button type="button" className="btn-ghost room-card-close" onClick={() => setView('floor')}>Close</button>
               </div>
+              {focusedRoom.desks.length ? (
+                <div className="room-card-actions">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => enterPossess(focusedRoom.desks[0].agentId)}
+                  >
+                    Walk inside 3D
+                  </button>
+                </div>
+              ) : null}
               <div className="room-card-list">
                 {focusedRoom.desks.length ? focusedRoom.desks.map((desk) => (
                   <button type="button" className="room-agent-row" key={desk.agentId} onClick={() => setAgentId(desk.agentId)}>
@@ -427,18 +635,25 @@ export default function OfficeHome() {
         {showRoster ? (
           <section className="office-roster" aria-label={`Agents on floor ${currentFloor.number}`}>
             <div className="roster-head">
-              <strong>Floor {currentFloor.number} roster</strong>
+              <div>
+                <strong>Floor {currentFloor.number} roster</strong>
+                {stateFilter ? (
+                  <button type="button" className="roster-filter-clear" onClick={() => setStateFilter(null)}>
+                    Showing {STATE_LABELS[stateFilter]} ×
+                  </button>
+                ) : null}
+              </div>
               <span className="muted">{floorAgentCount} {floorAgentCount === 1 ? 'agent' : 'agents'} · {(currentFloor.rooms || []).length} {(currentFloor.rooms || []).length === 1 ? 'room' : 'rooms'}</span>
             </div>
-            {currentFloor.rooms?.length ? (
+            {filteredRosterRooms.length ? (
               <div className="roster-rooms">
-                {(currentFloor.rooms || []).map((room) => (
+                {filteredRosterRooms.map((room) => (
                   <div className={`roster-room${focusedRoom?.id === room.id && focusedRoom?.floor === currentFloor.number ? ' is-focused' : ''}`} key={room.id}>
                     <button type="button" className="roster-room-name" onClick={() => focusRoom(room, currentFloor.number)}>
-                      {room.name} <span>· {room.desks.length}</span>
+                      {room.name} <span>· {room.filteredDesks.length}</span>
                     </button>
                     <div className="roster-chips">
-                      {room.desks.map((desk) => (
+                      {room.filteredDesks.map((desk) => (
                         <button
                           type="button"
                           key={desk.agentId}
@@ -450,7 +665,7 @@ export default function OfficeHome() {
                           <span>{desk.name}</span>
                         </button>
                       ))}
-                        {!room.desks.length ? <span className="muted roster-empty">Empty</span> : null}
+                      {!room.filteredDesks.length ? <span className="muted roster-empty">Empty</span> : null}
                     </div>
                   </div>
                 ))}
@@ -459,7 +674,7 @@ export default function OfficeHome() {
           </section>
         ) : null}
 
-        {shellMode === 'real' && sharedRooms.length ? (
+        {shellMode === 'real' && currentFloor.number === 1 && sharedRooms.length ? (
           <section className="office-roster" aria-label="Shared spaces">
             <div className="roster-head">
               <strong>Shared spaces</strong>
@@ -492,7 +707,7 @@ export default function OfficeHome() {
               ))}
             </div>
             <h2>Shared Brain · Work</h2>
-            <p className="muted">The hub assigns work to departments. Open <a href="/activity">Activity</a> or <a href="/agents">Agents</a>.</p>
+            <p className="muted">The hub assigns work to departments. Open <Link href="/activity">Activity</Link> or <Link href="/agents">Agents</Link>.</p>
           </section>
 
           <section className="office-panel">
@@ -530,7 +745,14 @@ export default function OfficeHome() {
           </section>
         </div>
 
-        {selectedAgent ? <AgentModal agent={selectedAgent} onClose={() => setAgentId(null)} onSaved={() => { summary.reload(); setAgentId(null); }} /> : null}
+        {selectedAgent ? (
+          <AgentModal
+            agent={selectedAgent}
+            onClose={() => setAgentId(null)}
+            onPossess={(id) => enterPossess(id)}
+            onSaved={() => { summary.reload(); setAgentId(null); }}
+          />
+        ) : null}
 
         {possessing && hasLayout && is3d ? (
           <Possession

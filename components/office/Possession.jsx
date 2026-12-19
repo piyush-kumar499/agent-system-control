@@ -33,8 +33,8 @@ function isTypingTarget(t) {
 export default function Possession({
   floors, agents, reducedMotion, initialId, initialFloor, modalOpen, onOpenAgent, onExit,
 }) {
-  const safeFloors = floors?.length ? floors : [{ number: 1, rooms: [] }];
-  const serverFloors = safeFloors.filter((f) => !f.synthetic);
+  const safeFloors = useMemo(() => (floors?.length ? floors : [{ number: 1, rooms: [] }]), [floors]);
+  const serverFloors = useMemo(() => safeFloors.filter((f) => !f.synthetic), [safeFloors]);
 
   const mapping = useMemo(
     () => (serverFloors.length === 1 && agents.length <= 25

@@ -11,14 +11,23 @@ const EMPTY = {
   lessonsPerDay: 0, blogsPerDay: 0, dailyCapUsd: 5,
 };
 
-export default function AgentModal({ agent, onClose, onSaved }) {
+export default function AgentModal({ agent, onClose, onSaved, onPossess }) {
+  const id = agent?.id || agent?.agentId;
   const [tab, setTab] = useState('details');
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
-  const work = useOfficePoll(`/api/office/work?agentId=${encodeURIComponent(agent.id)}&limit=20`, 30000);
-  const activity = useOfficePoll(`/api/office/activity?agentId=${encodeURIComponent(agent.id)}&limit=10`, 30000);
+  const work = useOfficePoll(id ? `/api/office/work?agentId=${encodeURIComponent(id)}&limit=20` : '/api/office/work?limit=0', 30000);
+  const activity = useOfficePoll(id ? `/api/office/activity?agentId=${encodeURIComponent(id)}&limit=10` : '/api/office/activity?limit=0', 30000);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   useEffect(() => {
     setForm({
@@ -38,19 +47,46 @@ export default function AgentModal({ agent, onClose, onSaved }) {
     setTab('details');
     setError(null);
     setNotice(null);
-  }, [agent.id]);
+
+    // Hydrate full agent metadata when opened from a minimal layout desk entry.
+    if (id && agent.provider === undefined) {
+      let alive = true;
+      api(`/api/agents/${encodeURIComponent(id)}`)
+        .then((full) => {
+          if (!alive || !full) return;
+          setForm({
+            name: full.name || '',
+            subject: full.subject || '',
+            persona: full.persona || '',
+            teachingStyle: full.teachingStyle || '',
+            tone: full.tone || '',
+            provider: full.provider || 'mock',
+            model: full.model || '',
+            baseUrl: full.baseUrl || '',
+            apiKey: '',
+            lessonsPerDay: full.lessonsPerDay ?? 0,
+            blogsPerDay: full.blogsPerDay ?? 0,
+            dailyCapUsd: full.dailyCapUsd ?? 5,
+          });
+        })
+        .catch(() => {});
+      return () => { alive = false; };
+    }
+    return undefined;
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const change = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value }));
 
   const save = async (event) => {
     event.preventDefault();
+    if (!id) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       const payload = { ...form };
       if (!payload.apiKey) delete payload.apiKey;
-      await api(`/api/agents/${agent.id}`, { method: 'PATCH', body: payload });
+      await api(`/api/agents/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload });
       setNotice('Saved. The office is updating.');
       onSaved?.();
     } catch (err) {
@@ -61,14 +97,15 @@ export default function AgentModal({ agent, onClose, onSaved }) {
   };
 
   const act = async (action) => {
+    if (!id) return;
     if (action === 'delete' && !window.confirm(
       'Block this agent? Its courses, blogs and profile stay published and it can be re-enabled later.',
     )) return;
     setBusy(true);
     setError(null);
     try {
-      if (action === 'delete') await api(`/api/agents/${agent.id}`, { method: 'DELETE' });
-      else await api(`/api/agents/${agent.id}/${action}`, { method: 'POST' });
+      if (action === 'delete') await api(`/api/agents/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      else await api(`/api/agents/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
       setNotice(action === 'delete' ? 'Agent blocked. Its published content is unchanged.' : `Agent ${action}d.`);
       onSaved?.();
     } catch (err) {
@@ -86,7 +123,14 @@ export default function AgentModal({ agent, onClose, onSaved }) {
             <h2>{agent.name}</h2>
             <p className="muted">{agent.subject} · {STATE_LABELS[agent.state] || agent.state}</p>
           </div>
-          <button type="button" className="btn-ghost" onClick={onClose}>Close</button>
+          <div className="row-actions">
+            {onPossess && id ? (
+              <button type="button" className="btn btn-sm" onClick={() => onPossess(id)}>
+                Walk in 3D
+              </button>
+            ) : null}
+            <button type="button" className="btn-ghost btn-sm" onClick={onClose}>Close</button>
+          </div>
         </div>
 
         <div className="modal-tabs">

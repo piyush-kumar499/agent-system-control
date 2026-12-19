@@ -72,8 +72,11 @@ export default function Shell({ children, pathname: givenPath }) {
 
   useEffect(() => {
     setPathname(window.location.pathname || '/');
+    if (!getToken()) {
+      window.location.replace('/login');
+      return;
+    }
     setReady(true);
-    if (!getToken()) window.location.replace('/login');
   }, []);
 
   const isActive = (href) =>

@@ -501,7 +501,7 @@ function OrbitGuideProc({ floors, selectedFloor, view, handlers, onPick }) {
 /** A real animated GLB instructor seated at a desk. */
 function AgentAvatar({
   agent, position, rotationY = 0, showLabel = true, reducedMotion,
-  onPick, onHover, onHoverOut, labelWidth = 2.15, mood = 'work', lean = 0,
+  onPick, allowClick, onHover, onHoverOut, labelWidth = 2.15, mood = 'work', lean = 0,
 }) {
   const { scene, animations } = useGLTF(`${ASSETS}/characters/${avatarFor(agent.agentId)}.glb`);
   const model = useMemo(() => {
@@ -548,15 +548,18 @@ function AgentAvatar({
     }
     action.fadeIn(0.3).play();
     let timer = null;
+    let alive = true;
     if (wanted === 'surprised' && actions.sit) {
       timer = setTimeout(() => {
-        action.fadeOut(0.3);
-        actions.sit.reset().fadeIn(0.3).play();
+        if (!alive) return;
+        action?.fadeOut?.(0.3);
+        actions?.sit?.reset?.().fadeIn(0.3).play();
       }, 1200);
     }
     return () => {
+      alive = false;
       if (timer) clearTimeout(timer);
-      action.fadeOut(0.25);
+      action?.fadeOut?.(0.25);
     };
   }, [actions, wanted, reducedMotion]);
 
@@ -585,7 +588,7 @@ function AgentAvatar({
       </group>
       <mesh
         position={[0, 1.05, 0]}
-        onClick={(e) => { e.stopPropagation(); onPick(agent.agentId, e); }}
+        onClick={(e) => { e.stopPropagation(); if (!allowClick || allowClick()) onPick(agent.agentId, e); }}
         onPointerOver={(e) => { e.stopPropagation(); onHover(hoverText, e); }}
         onPointerOut={(e) => { e.stopPropagation(); onHoverOut(); }}
       >
@@ -606,24 +609,93 @@ function AgentAvatar({
   );
 }
 
-export function Monitor({ position, scale = 1 }) {
+let SHARED_SCREEN_TEX = null;
+function getMonitorScreenTexture() {
+  if (SHARED_SCREEN_TEX || typeof document === 'undefined') return SHARED_SCREEN_TEX;
+  const W = 256;
+  const H = 144;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  // Dark IDE / dashboard UI
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, W, H);
+  // Top window bar
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 0, W, 16);
+  ['#f87171', '#fbbf24', '#34d399'].forEach((c, i) => {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.arc(10 + i * 10, 8, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  // Sidebar
+  ctx.fillStyle = '#162033';
+  ctx.fillRect(0, 16, 46, H - 16);
+  for (let i = 0; i < 5; i += 1) {
+    ctx.fillStyle = i === 1 ? '#6366f1' : '#334155';
+    ctx.fillRect(8, 26 + i * 16, 30, 6);
+  }
+  // Code / lesson lines
+  const colors = ['#93c5fd', '#c4b5fd', '#6ee7b7', '#cbd5e1', '#fde68a', '#94a3b8'];
+  for (let r = 0; r < 7; r += 1) {
+    ctx.fillStyle = colors[r % colors.length];
+    const indent = (r % 3) * 10;
+    const width = 42 + ((r * 37) % 74);
+    ctx.fillRect(58 + indent, 28 + r * 11, width, 4);
+  }
+  // Mini chart card
+  ctx.fillStyle = '#162033';
+  ctx.fillRect(58, 108, 186, 26);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  [126, 120, 123, 115, 118, 112, 114].forEach((y, i) => {
+    const x = 66 + i * 28;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  SHARED_SCREEN_TEX = tex;
+  return tex;
+}
+
+export function Monitor({ position, scale = 1, state = 'idle' }) {
+  const screenTex = useMemo(() => getMonitorScreenTexture(), []);
+  const glowColor = STATE_COLORS[state] || '#60a5fa';
   return (
     <group position={position} scale={scale}>
       <mesh position={[0, 0.16, 0]} castShadow>
         <boxGeometry args={[0.07, 0.26, 0.07]} />
-        <meshStandardMaterial color="#1c2434" roughness={0.5} metalness={0.4} />
+        <meshStandardMaterial color="#1c2434" roughness={0.45} metalness={0.5} />
       </mesh>
       <mesh position={[0, 0.34, 0]} castShadow>
-        <boxGeometry args={[0.12, 0.04, 0.16]} />
-        <meshStandardMaterial color="#1c2434" roughness={0.5} metalness={0.4} />
+        <boxGeometry args={[0.14, 0.035, 0.18]} />
+        <meshStandardMaterial color="#1c2434" roughness={0.45} metalness={0.5} />
       </mesh>
-      <mesh position={[0, 0.43, 0]} rotation={[0.1, 0, 0]} castShadow>
-        <boxGeometry args={[0.58, 0.34, 0.035]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.4} metalness={0.3} />
+      <mesh position={[0, 0.43, 0]} rotation={[0.08, 0, 0]} castShadow>
+        <boxGeometry args={[0.6, 0.35, 0.032]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.35} metalness={0.45} />
       </mesh>
-      <mesh position={[0, 0.43, 0.022]} rotation={[0.1, 0, 0]}>
-        <planeGeometry args={[0.52, 0.28]} />
-        <meshStandardMaterial color="#bfdbfe" emissive="#60a5fa" emissiveIntensity={0.9} roughness={0.4} />
+      <mesh position={[0, 0.43, 0.02]} rotation={[0.08, 0, 0]}>
+        <planeGeometry args={[0.54, 0.29]} />
+        <meshStandardMaterial
+          map={screenTex}
+          color="#e2e8f0"
+          emissive={state === 'error' ? '#7f1d1d' : state === 'working' ? '#1e3a5f' : '#172554'}
+          emissiveIntensity={0.65}
+          roughness={0.28}
+        />
+      </mesh>
+      {/* Subtle state indicator strip under the bezel */}
+      <mesh position={[0, 0.265, 0.02]}>
+        <boxGeometry args={[0.38, 0.018, 0.012]} />
+        <meshStandardMaterial color={glowColor} emissive={glowColor} emissiveIntensity={1.4} roughness={0.3} />
       </mesh>
     </group>
   );
@@ -695,7 +767,7 @@ export function PartitionPanel({ p, elev = 0, selected = false }) {
   );
 }
 
-function DeskUnit({ seat, elev = 0, showLabel, reducedMotion, selected, onPick, onHover, onHoverOut, labelWidth = 2.15, mood = 'work', lean = 0 }) {
+function DeskUnit({ seat, elev = 0, showLabel, reducedMotion, selected, onPick, allowClick, onHover, onHoverOut, labelWidth = 2.15, mood = 'work', lean = 0 }) {
   const { agent } = seat;
   const [dx, dz] = seat.desk;
   const [sx, sz, rot] = seat.seat;
@@ -703,7 +775,17 @@ function DeskUnit({ seat, elev = 0, showLabel, reducedMotion, selected, onPick, 
   return (
     <group>
       <Prop url={`${ASSETS}/furniture/desk.glb`} position={[dx, elev, dz]} rotation={[0, 0, 0]} scale={s} />
-      <Monitor position={[dx, elev + 0.78 * s, dz - 0.1 * s]} scale={s} />
+      <Monitor position={[dx, elev + 0.78 * s, dz - 0.1 * s]} scale={s} state={agent?.state} />
+      {/* Desk status puck showing live agent state at a glance */}
+      <mesh position={[dx + 0.46 * s, elev + 0.77 * s, dz + 0.12 * s]}>
+        <cylinderGeometry args={[0.055 * s, 0.065 * s, 0.03 * s, 16]} />
+        <meshStandardMaterial
+          color={agentAccent(agent?.state)}
+          emissive={agentAccent(agent?.state)}
+          emissiveIntensity={agent?.state === 'working' || agent?.state === 'error' ? 1.6 : 0.7}
+          roughness={0.3}
+        />
+      </mesh>
       <Prop url={`${ASSETS}/furniture/chair.glb`} position={[sx, elev, sz]} rotation={[0, (rot * Math.PI) / 180, 0]} scale={s} />
       <AgentAvatar
         agent={agent}
@@ -712,6 +794,7 @@ function DeskUnit({ seat, elev = 0, showLabel, reducedMotion, selected, onPick, 
         showLabel={showLabel}
         reducedMotion={reducedMotion}
         onPick={onPick}
+        allowClick={allowClick}
         onHover={onHover}
         onHoverOut={onHoverOut}
         selected={selected}
@@ -1064,6 +1147,7 @@ function RealRoom({
           selected={selected}
           labelWidth={floorLabels ? 2.8 : 2.0}
           onPick={onAgent}
+          allowClick={handlers.allowClick}
           onHover={handlers.onHover}
           onHoverOut={handlers.onHoverOut}
           mood={talking.has(i) ? 'talk' : 'work'}
@@ -1286,17 +1370,27 @@ function computePreset(mode, view, floor, floorCount, roomBounds, compactCount =
   return { target: [0, baseY + 0.4, 2.0], position: [0, baseY + 21.0, 24.0] };
 }
 
+function isEditableTarget(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
 const CameraRig = forwardRef(function CameraRig(
-  { mode, view, floor, floorCount, roomBounds, compactCount, onZoomLevel },
+  { mode, view, floor, floorCount, roomBounds, compactCount, autoRotate = false, onUserInteract },
   ref,
 ) {
   const controls = useRef();
   const camera = useThree((state) => state.camera);
   const gl = useThree((state) => state.gl);
   const tween = useRef(null);
-  const evalTimer = useRef(null);
-  const onZoomRef = useRef(onZoomLevel);
-  onZoomRef.current = onZoomLevel;
+  const keysRef = useRef(new Set());
+  const fwdRef = useRef(new THREE.Vector3());
+  const rightRef = useRef(new THREE.Vector3());
+  const moveRef = useRef(new THREE.Vector3());
+  const upVec = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+  const onUserInteractRef = useRef(onUserInteract);
+  onUserInteractRef.current = onUserInteract;
 
   const preset = useMemo(
     () => computePreset(mode, view, floor, floorCount, roomBounds, compactCount),
@@ -1307,10 +1401,10 @@ const CameraRig = forwardRef(function CameraRig(
   const stateRef = useRef({ mode, view, floor, floorCount, roomBounds, compactCount });
   stateRef.current = { mode, view, floor, floorCount, roomBounds, compactCount };
 
-  const maxDistance = mode === 'real' ? 82 : Math.max(88, floorCount * FLOOR_H * 1.9 + 46);
+  const maxDistance = mode === 'real' ? 88 : Math.max(92, floorCount * FLOOR_H * 1.9 + 50);
 
   const startTween = useCallback(
-    (to, duration = 0.9, kind = 'action') => {
+    (to, duration = 0.75, kind = 'action') => {
       const c = controls.current;
       if (!c) return;
       tween.current = {
@@ -1319,7 +1413,7 @@ const CameraRig = forwardRef(function CameraRig(
         fromTarget: c.target.clone(),
         toTarget: new THREE.Vector3(...to.target),
         t: 0,
-        dur: duration,
+        dur: Math.max(0.12, duration),
         kind,
       };
       c.enabled = false;
@@ -1344,81 +1438,75 @@ const CameraRig = forwardRef(function CameraRig(
       c.update();
       return;
     }
-    startTween(preset, 1.1, 'zone');
+    startTween(preset, 0.85, 'zone');
   }, [targetKey, preset, camera, startTween]);
 
+  // Any pointer or wheel interaction immediately yields control to the user —
+  // never lock out wheel zoom or fight the user during transitions.
   useEffect(() => {
     const el = gl.domElement;
     const interruptAll = () => {
-      if (!tween.current) return;
-      tween.current = null;
-      if (controls.current) controls.current.enabled = true;
+      if (tween.current) {
+        tween.current = null;
+        if (controls.current) controls.current.enabled = true;
+      }
+      onUserInteractRef.current?.();
     };
-    const onWheel = (e) => {
-      // Keep the page from scrolling while the camera is mid-transition
-      // (OrbitControls ignores wheel events while it is disabled).
-      e.preventDefault();
-      if (!tween.current || tween.current.kind === 'zone') return;
-      tween.current = null;
-      if (controls.current) controls.current.enabled = true;
+    const onWheel = () => {
+      if (tween.current) {
+        tween.current = null;
+        if (controls.current) controls.current.enabled = true;
+      }
     };
     el.addEventListener('pointerdown', interruptAll);
-    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('wheel', onWheel, { passive: true });
     return () => {
       el.removeEventListener('pointerdown', interruptAll);
       el.removeEventListener('wheel', onWheel);
     };
   }, [gl]);
 
-  const evaluateZone = useCallback(() => {
-    const c = controls.current;
-    if (!c || tween.current) return;
-    const st = stateRef.current;
-    const dist = camera.position.distanceTo(c.target);
-    const presetFor = (v, bounds = null) => computePreset(st.mode, v, st.floor, st.floorCount, bounds, st.compactCount);
-    const floorDist = presetDistance(presetFor('floor'));
-    const companyDist = presetDistance(presetFor('company'));
-    // Adjacent zones trade places at the midpoint between their resting camera
-    // distances, so zooming out never snaps the camera back inward.
-    if (st.view === 'company') {
-      if (dist < (floorDist + companyDist) / 2) onZoomRef.current?.('floor');
-      return;
-    }
-    if (st.view === 'floor') {
-      if (dist > (floorDist + companyDist) / 2) {
-        onZoomRef.current?.('company');
-        return;
-      }
-      const roomDist = st.roomBounds ? presetDistance(presetFor('room', st.roomBounds)) : floorDist * 0.5;
-      if (dist < (floorDist + roomDist) / 2) onZoomRef.current?.('room');
-      return;
-    }
-    if (st.roomBounds) {
-      const roomDist = presetDistance(presetFor('room', st.roomBounds));
-      if (dist > Math.min((floorDist + roomDist) / 2, roomDist * 1.7)) onZoomRef.current?.('floor');
-    }
-  }, [camera]);
-
+  // Smooth keyboard navigation: WASD / Arrow keys to pan, Q/E to orbit, +/- to zoom.
   useEffect(() => {
-    const c = controls.current;
-    if (!c) return undefined;
-    const onEnd = () => {
-      clearTimeout(evalTimer.current);
-      evalTimer.current = setTimeout(() => evaluateZone(), 150);
+    const onKeyDown = (e) => {
+      if (isEditableTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const code = e.code;
+      if (
+        code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD'
+        || code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight'
+        || code === 'KeyQ' || code === 'KeyE'
+        || code === 'ShiftLeft' || code === 'ShiftRight'
+      ) {
+        if (code.startsWith('Arrow')) e.preventDefault();
+        keysRef.current.add(code);
+        if (tween.current) {
+          tween.current = null;
+          if (controls.current) controls.current.enabled = true;
+        }
+      }
     };
-    c.addEventListener('end', onEnd);
+    const onKeyUp = (e) => {
+      keysRef.current.delete(e.code);
+    };
+    const onBlur = () => { keysRef.current.clear(); };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
-      c.removeEventListener('end', onEnd);
-      clearTimeout(evalTimer.current);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
-  }, [evaluateZone]);
+  }, []);
 
   useFrame((_, delta) => {
     const c = controls.current;
     if (!c) return;
+    const dt = Math.min(delta, 0.05);
+
     if (tween.current) {
       const tw = tween.current;
-      tw.t = Math.min(1, tw.t + delta / tw.dur);
+      tw.t = Math.min(1, tw.t + dt / tw.dur);
       const k = easeInOutCubic(tw.t);
       camera.position.lerpVectors(tw.fromPos, tw.toPos, k);
       c.target.lerpVectors(tw.fromTarget, tw.toTarget, k);
@@ -1430,6 +1518,57 @@ const CameraRig = forwardRef(function CameraRig(
       }
       return;
     }
+
+    // Apply smooth keyboard panning & orbiting
+    const keys = keysRef.current;
+    if (keys.size) {
+      let forward = 0;
+      let strafe = 0;
+      let yaw = 0;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) forward += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) forward -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) strafe += 1;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) strafe -= 1;
+      if (keys.has('KeyQ')) yaw += 1;
+      if (keys.has('KeyE')) yaw -= 1;
+
+      const dist = camera.position.distanceTo(c.target);
+      const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 2.1 : 1;
+
+      if (forward || strafe) {
+        const speed = clamp(dist * 0.62, 6, 36) * boost * dt;
+        const fwd = fwdRef.current;
+        camera.getWorldDirection(fwd);
+        fwd.y = 0;
+        if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+        else fwd.normalize();
+        const right = rightRef.current.crossVectors(fwd, upVec).normalize();
+        const mv = moveRef.current.set(0, 0, 0);
+        mv.addScaledVector(fwd, forward).addScaledVector(right, strafe);
+        if (mv.lengthSq() > 0) {
+          mv.normalize().multiplyScalar(speed);
+          const limit = mode === 'real' ? 38 : 48;
+          const nextTx = clamp(c.target.x + mv.x, -limit, limit);
+          const nextTz = clamp(c.target.z + mv.z, -limit, limit);
+          const dx = nextTx - c.target.x;
+          const dz = nextTz - c.target.z;
+          c.target.x += dx;
+          c.target.z += dz;
+          camera.position.x += dx;
+          camera.position.z += dz;
+        }
+      }
+
+      if (yaw) {
+        const angle = yaw * 1.35 * boost * dt;
+        const offset = camera.position.clone().sub(c.target);
+        const sph = new THREE.Spherical().setFromVector3(offset);
+        sph.theta += angle;
+        offset.setFromSpherical(sph);
+        camera.position.copy(c.target).add(offset);
+      }
+    }
+
     c.update();
   });
 
@@ -1439,10 +1578,10 @@ const CameraRig = forwardRef(function CameraRig(
       if (!c) return;
       const target = c.target.clone();
       const offset = camera.position.clone().sub(target);
-      const dist = clamp(offset.length() * factor, 3.4, maxDistance);
+      const dist = clamp(offset.length() * factor, 2.4, maxDistance);
       offset.setLength(dist);
       const next = target.clone().add(offset);
-      startTween({ position: next.toArray(), target: target.toArray() }, 0.34);
+      startTween({ position: next.toArray(), target: target.toArray() }, 0.28);
     },
     rotate(delta) {
       const c = controls.current;
@@ -1451,29 +1590,58 @@ const CameraRig = forwardRef(function CameraRig(
       const offset = camera.position.clone().sub(target);
       const sph = new THREE.Spherical().setFromVector3(offset);
       sph.theta += delta;
-      sph.phi = clamp(sph.phi, 0.16, 1.48);
+      sph.phi = clamp(sph.phi, 0.14, 1.48);
       offset.setFromSpherical(sph);
       const next = target.clone().add(offset);
-      startTween({ position: next.toArray(), target: target.toArray() }, 0.5);
+      startTween({ position: next.toArray(), target: target.toArray() }, 0.42);
     },
     top() {
       const c = controls.current;
       if (!c) return;
       const target = c.target.clone();
-      const dist = camera.position.distanceTo(target);
+      const dist = clamp(camera.position.distanceTo(target), 14, maxDistance * 0.85);
       startTween(
-        { position: [target.x, target.y + dist, target.z + 0.02], target: target.toArray() },
-        0.5,
+        { position: [target.x, target.y + dist, target.z + 0.04], target: target.toArray() },
+        0.48,
+      );
+    },
+    front() {
+      const c = controls.current;
+      if (!c) return;
+      const target = c.target.clone();
+      const dist = clamp(camera.position.distanceTo(target), 14, maxDistance * 0.85);
+      startTween(
+        { position: [target.x, target.y + dist * 0.36, target.z + dist * 0.93], target: target.toArray() },
+        0.52,
+      );
+    },
+    iso() {
+      const c = controls.current;
+      if (!c) return;
+      const target = c.target.clone();
+      const dist = clamp(camera.position.distanceTo(target), 16, maxDistance * 0.85);
+      const dir = new THREE.Vector3(0.62, 0.58, 0.72).normalize().multiplyScalar(dist);
+      startTween(
+        { position: [target.x + dir.x, target.y + dir.y, target.z + dir.z], target: target.toArray() },
+        0.55,
+      );
+    },
+    focusPoint(x, y, z, dist = 10) {
+      const target = [x, y, z];
+      const d = clamp(dist, 4.5, maxDistance);
+      startTween(
+        { position: [x + d * 0.38, y + d * 0.68, z + d * 0.68], target },
+        0.72,
       );
     },
     reset() {
-      startTween(presetRef.current, 0.65);
+      startTween(presetRef.current, 0.6);
     },
     company() {
       const st = stateRef.current;
       startTween(
         computePreset(st.mode, 'company', st.floor, st.floorCount, null, st.compactCount),
-        0.85,
+        0.78,
       );
     },
   }));
@@ -1483,18 +1651,20 @@ const CameraRig = forwardRef(function CameraRig(
       ref={controls}
       makeDefault
       enableDamping
-      dampingFactor={0.07}
+      dampingFactor={0.06}
+      autoRotate={autoRotate && !tween.current}
+      autoRotateSpeed={0.55}
       enablePan
       enableZoom
       enableRotate
-      rotateSpeed={0.62}
-      zoomSpeed={0.85}
-      panSpeed={0.75}
+      rotateSpeed={0.68}
+      zoomSpeed={0.95}
+      panSpeed={0.85}
       screenSpacePanning
-      minDistance={3.2}
+      minDistance={2.4}
       maxDistance={maxDistance}
       maxPolarAngle={Math.PI * 0.49}
-      minPolarAngle={0.06}
+      minPolarAngle={0.01}
       mouseButtons={{ LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }}
       touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
     />
@@ -1762,13 +1932,13 @@ export function CondoFacade({
 
   useEffect(() => () => { FACADE_VIS.k = 0; }, []);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const g = group.current;
     if (!g) return;
     const want = always
       ? clamp(typeof strength === 'number' ? strength : (strength?.current ?? 1), 0, 1)
       : 0;
-    kCur.current += (want - kCur.current) * 0.16;
+    kCur.current = THREE.MathUtils.damp(kCur.current, want, 8, Math.min(delta, 0.05));
     const k = kCur.current < 0.004 ? 0 : clamp(kCur.current, 0, 1);
     FACADE_VIS.k = k;
     g.visible = k > 0.01;
@@ -1794,34 +1964,113 @@ export function CondoFacade({
 }
 
 export function Grounds() {
-  const trees = [[-14, 17], [-9, 21], [10, 20], [15, 16], [-19, 5], [20, 4], [-22, -9], [22, -10], [-16, 26], [17, 27]];
+  const trees = [
+    [-14, 17, 1.05], [-9.5, 22.5, 0.92], [10.5, 22.5, 1.0], [15, 17, 0.95],
+    [-20, 6, 1.1], [21, 5, 1.08], [-22.5, -8, 1.0], [23, -9, 1.12],
+    [-16, 27, 0.96], [17, 27, 1.04], [-21, 18, 0.88], [22, 18, 0.9],
+  ];
+  const bollards = [-3.0, 4.0].flatMap((x) => [15.0, 18.2, 21.4, 24.6].map((z) => [x, z]));
+  const lampPosts = [[-10.5, 16.5], [11.5, 16.5], [-10.5, 25.5], [11.5, 25.5]];
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.32, 0]} receiveShadow>
-        <planeGeometry args={[160, 160]} />
-        <primitive object={PM.ground} attach="material" />
+      {/* Distant campus terrain */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.34, 0]} receiveShadow>
+        <planeGeometry args={[200, 200]} />
+        <meshStandardMaterial color="#0c1526" roughness={0.96} />
       </mesh>
-      <mesh position={[0.5, -0.27, 19]} receiveShadow>
-        <boxGeometry args={[26, 0.08, 13]} />
-        <meshStandardMaterial color="#17223a" roughness={0.92} />
+      {/* Concrete architectural apron under the building */}
+      <mesh position={[0.5, -0.31, 1]} receiveShadow>
+        <boxGeometry args={[46, 0.06, 38]} />
+        <meshStandardMaterial color="#182235" roughness={0.9} metalness={0.04} />
       </mesh>
-      <mesh position={[0.5, -0.225, 17.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[4.8, 17]} />
-        <meshStandardMaterial color="#243453" roughness={0.85} />
+      {/* Subtle perimeter border curb */}
+      <mesh position={[0.5, -0.275, 1]} receiveShadow>
+        <boxGeometry args={[47.2, 0.04, 39.2]} />
+        <meshStandardMaterial color="#111a2c" roughness={0.92} />
       </mesh>
-      {trees.map(([x, z], i) => (
-        <group key={i} position={[x, -0.28, z]}>
-          <mesh position={[0, 0.9, 0]} castShadow>
-            <cylinderGeometry args={[0.16, 0.22, 1.8, 8]} />
-            <meshStandardMaterial color="#3b2c21" roughness={0.95} />
+      {/* Front plaza terrace */}
+      <mesh position={[0.5, -0.28, 20.5]} receiveShadow>
+        <boxGeometry args={[28, 0.08, 15]} />
+        <meshStandardMaterial color="#1e2b42" roughness={0.88} />
+      </mesh>
+      {/* Paved entrance walkway with subtle center runner */}
+      <mesh position={[0.5, -0.23, 19.6]} receiveShadow>
+        <boxGeometry args={[5.8, 0.03, 16.8]} />
+        <meshStandardMaterial color="#2c3e5e" roughness={0.82} />
+      </mesh>
+      {Array.from({ length: 8 }).map((_, i) => (
+        <mesh key={`paver-${i}`} position={[0.5, -0.212, 12.6 + i * 2.0]} receiveShadow>
+          <boxGeometry args={[5.0, 0.01, 1.5]} />
+          <meshStandardMaterial color={i % 2 ? '#344769' : '#2e405f'} roughness={0.78} />
+        </mesh>
+      ))}
+      {/* Landscaped front planter beds flanking the walkway */}
+      {[-7.8, 8.8].map((px) => (
+        <group key={`planter-${px}`} position={[px, -0.22, 18.8]}>
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[9.2, 0.24, 5.2]} />
+            <meshStandardMaterial color="#2b384e" roughness={0.88} />
           </mesh>
-          <mesh position={[0, 2.5, 0]} castShadow>
-            <icosahedronGeometry args={[1.15, 1]} />
-            <meshStandardMaterial color={i % 2 ? '#1e5b45' : '#23664c'} roughness={0.9} />
+          <mesh position={[0, 0.13, 0]} receiveShadow>
+            <boxGeometry args={[8.6, 0.04, 4.6]} />
+            <meshStandardMaterial color="#17382b" roughness={0.96} />
           </mesh>
-          <mesh position={[0.35, 2.05, 0.1]} castShadow>
-            <icosahedronGeometry args={[0.7, 1]} />
-            <meshStandardMaterial color="#1d4f3e" roughness={0.9} />
+          {[-2.8, 0, 2.8].map((sx) => (
+            <mesh key={sx} position={[sx, 0.42, (sx === 0 ? 0.6 : -0.5)]} castShadow>
+              <dodecahedronGeometry args={[sx === 0 ? 0.68 : 0.52, 1]} />
+              <meshStandardMaterial color={sx === 0 ? '#1f644b' : '#245845'} roughness={0.9} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+      {/* Warm entrance bollard lights along the walkway */}
+      {bollards.map(([bx, bz], i) => (
+        <group key={`bollard-${i}`} position={[bx, -0.24, bz]}>
+          <mesh position={[0, 0.34, 0]} castShadow>
+            <cylinderGeometry args={[0.075, 0.09, 0.68, 10]} />
+            <meshStandardMaterial color="#1f2937" roughness={0.45} metalness={0.65} />
+          </mesh>
+          <mesh position={[0, 0.72, 0]}>
+            <cylinderGeometry args={[0.07, 0.07, 0.12, 10]} />
+            <meshStandardMaterial color="#fef3c7" emissive="#fbbf24" emissiveIntensity={1.6} roughness={0.2} />
+          </mesh>
+        </group>
+      ))}
+      {/* Modern plaza lamp posts */}
+      {lampPosts.map(([lx, lz], i) => (
+        <group key={`lamp-${i}`} position={[lx, -0.26, lz]}>
+          <mesh position={[0, 2.2, 0]} castShadow>
+            <cylinderGeometry args={[0.07, 0.11, 4.4, 10]} />
+            <meshStandardMaterial color="#263142" roughness={0.4} metalness={0.7} />
+          </mesh>
+          <mesh position={[0, 4.45, 0]}>
+            <boxGeometry args={[0.55, 0.12, 0.55]} />
+            <meshStandardMaterial color="#fef3c7" emissive="#fde68a" emissiveIntensity={1.4} roughness={0.25} />
+          </mesh>
+          <mesh position={[0, 4.55, 0]} castShadow>
+            <boxGeometry args={[0.72, 0.08, 0.72]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.4} metalness={0.75} />
+          </mesh>
+        </group>
+      ))}
+      {/* Stylized multi-layer campus trees */}
+      {trees.map(([x, z, s], i) => (
+        <group key={i} position={[x, -0.28, z]} scale={s}>
+          <mesh position={[0, 0.95, 0]} castShadow>
+            <cylinderGeometry args={[0.14, 0.22, 1.9, 8]} />
+            <meshStandardMaterial color="#423225" roughness={0.95} />
+          </mesh>
+          <mesh position={[0, 2.55, 0]} castShadow>
+            <icosahedronGeometry args={[1.18, 1]} />
+            <meshStandardMaterial color={i % 2 ? '#1e634a' : '#256f53'} roughness={0.88} />
+          </mesh>
+          <mesh position={[0.42, 2.05, 0.18]} castShadow>
+            <icosahedronGeometry args={[0.72, 1]} />
+            <meshStandardMaterial color="#1b523f" roughness={0.9} />
+          </mesh>
+          <mesh position={[-0.38, 2.95, -0.15]} castShadow>
+            <icosahedronGeometry args={[0.62, 1]} />
+            <meshStandardMaterial color="#2f8564" roughness={0.86} />
           </mesh>
         </group>
       ))}
@@ -2227,6 +2476,7 @@ function ProcRoom({
           reducedMotion={reducedMotion}
           selected
           onPick={onAgent}
+          allowClick={allowClick}
           onHover={onHover}
           onHoverOut={onHoverOut}
           mood={talking.has(i) ? 'talk' : 'work'}
@@ -2632,8 +2882,8 @@ const Office3D = forwardRef(function Office3D(
 ) {
   const pickCharacter = onPossess || onAgent;
   const layout = summary?.layout;
-  const floors = floorsProp?.length ? floorsProp : (layout?.floors || []);
-  const serverFloors = floors.filter((f) => !f.synthetic);
+  const floors = useMemo(() => (floorsProp?.length ? floorsProp : (layout?.floors || [])), [floorsProp, layout]);
+  const serverFloors = useMemo(() => floors.filter((f) => !f.synthetic), [floors]);
   const roomFocusId = roomFocus?.id || null;
   const rootRef = useRef();
   const cameraRef = useRef();
@@ -2724,8 +2974,20 @@ const Office3D = forwardRef(function Office3D(
       .map((r) => ({ id: r.id, name: r.name }))
     : []), [real, usedPhysicalIds]);
 
-  useEffect(() => { onShellMode?.(real ? 'real' : 'proc'); }, [real, onShellMode]);
-  useEffect(() => { onSharedRooms?.(sharedRooms); }, [sharedRooms, onSharedRooms]);
+  const lastShellRef = useRef(null);
+  useEffect(() => {
+    const next = real ? 'real' : 'proc';
+    if (lastShellRef.current === next) return;
+    lastShellRef.current = next;
+    onShellMode?.(next);
+  }, [real, onShellMode]);
+  const lastSharedKeyRef = useRef('');
+  useEffect(() => {
+    const key = sharedRooms.map((r) => r.id).join(',');
+    if (lastSharedKeyRef.current === key) return;
+    lastSharedKeyRef.current = key;
+    onSharedRooms?.(sharedRooms);
+  }, [sharedRooms, onSharedRooms]);
 
   const effectiveView = view === 'room' && cameraRoom ? 'room' : view === 'company' ? 'company' : 'floor';
   // The detailed shell shows floor 1 (and the whole-building view); synthetic
@@ -2738,15 +3000,20 @@ const Office3D = forwardRef(function Office3D(
   );
 
   const [shellAlways, setShellAlways] = useState(false);
+  const [autoRotate, setAutoRotate] = useState(false);
   // Exposed on the imperative api so the parent can pin the full building shell;
   // keeping it here means it survives the apiRef replacement below.
   const api = useMemo(() => ({
     dolly: (factor) => cameraRef.current?.dolly(factor),
     rotate: (delta) => cameraRef.current?.rotate(delta),
     top: () => cameraRef.current?.top(),
+    front: () => cameraRef.current?.front(),
+    iso: () => cameraRef.current?.iso(),
+    focusPoint: (x, y, z, dist) => cameraRef.current?.focusPoint(x, y, z, dist),
     reset: () => cameraRef.current?.reset(),
     company: () => cameraRef.current?.company(),
     shellAlways: setShellAlways,
+    autoRotate: setAutoRotate,
   }), []);
   useImperativeHandle(ref, () => api, [api]);
   useEffect(() => {
@@ -2797,6 +3064,9 @@ const Office3D = forwardRef(function Office3D(
       ref={rootRef}
       className="office3d-root"
       onPointerDownCapture={(e) => {
+        if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+          document.activeElement.blur();
+        }
         dragRef.current = { x: e.clientX, y: e.clientY, moved: false };
       }}
       onPointerMoveCapture={(e) => {
@@ -2811,25 +3081,27 @@ const Office3D = forwardRef(function Office3D(
         gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.02 }}
         camera={{ fov: 42, near: 0.1, far: 750, position: [0.4, 18.5, 21.5] }}
       >
-        <color attach="background" args={['#091120']} />
-        <fog attach="fog" args={['#091120', 64, 250]} />
-        <ambientLight intensity={0.45} />
-        <hemisphereLight args={['#e6efff', '#27364d', 1.05]} />
+        <color attach="background" args={['#0b1324']} />
+        <fog attach="fog" args={['#0b1324', 76, 260]} />
+        <ambientLight intensity={0.48} />
+        <hemisphereLight args={['#eef4ff', '#283850', 1.15]} />
         <directionalLight
-          position={[28, 56, 34]}
-          intensity={2.35}
-          color="#fff4e2"
+          position={[30, 58, 36]}
+          intensity={2.45}
+          color="#fff5e4"
           castShadow
           shadow-mapSize={[2048, 2048]}
-          shadow-bias={-0.0004}
-          shadow-camera-left={-40}
-          shadow-camera-right={40}
-          shadow-camera-top={46}
-          shadow-camera-bottom={-38}
+          shadow-bias={-0.00035}
+          shadow-normalBias={0.025}
+          shadow-camera-left={-42}
+          shadow-camera-right={42}
+          shadow-camera-top={48}
+          shadow-camera-bottom={-40}
           shadow-camera-near={1}
-          shadow-camera-far={190}
+          shadow-camera-far={200}
         />
-        <directionalLight position={[-24, 22, -20]} intensity={0.65} color="#a8c8f5" />
+        <directionalLight position={[-26, 24, -22]} intensity={0.72} color="#b2cff8" />
+        <pointLight position={[0.5, 3.2, 16]} intensity={6} distance={22} decay={2} color="#ffe0a3" />
         <Suspense fallback={null}>
           <Environment files={`${ASSETS}/hdri/studio_small_09_1k.hdr`} environmentIntensity={0.5} />
           <CameraRig
@@ -2840,7 +3112,8 @@ const Office3D = forwardRef(function Office3D(
             floorCount={floors.length}
             roomBounds={cameraRoom}
             compactCount={compactCount}
-            onZoomLevel={onZoomLevel}
+            autoRotate={autoRotate}
+            onUserInteract={() => setAutoRotate(false)}
           />
           {showReal ? (
             <>
