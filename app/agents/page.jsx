@@ -10,6 +10,17 @@ import { company } from '@/lib/api';
 const NON_CHAT = /embed|whisper|tts|speech|dall-e|image|rerank|moderation|audio|transcribe|guard|safety/i;
 const isChat = (model) => model && !NON_CHAT.test(model.modelId || '');
 
+// Mirrors the server's isImageTeam(): any agent on the Image Generation team
+// holds an image model, so its pickers read the dedicated image registry.
+const IMAGE_TEAM_SLUGS = new Set(['image-generation', 'image-generation-team', 'image-team']);
+function isImageTeam(team) {
+  if (!team) return false;
+  const slug = String(team.slug || '').trim().toLowerCase();
+  if (IMAGE_TEAM_SLUGS.has(slug)) return true;
+  const name = String(team.name || '').trim().toLowerCase();
+  return /^image generation( team)?$/.test(name) || name === 'image team';
+}
+
 function tokens(value) {
   const n = Number(value || 0);
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 2)}M`;
@@ -17,7 +28,7 @@ function tokens(value) {
   return String(n);
 }
 
-function AgentCard({ person, teams, providers, models, usage, selected, onToggleSelect, onSaved }) {
+function AgentCard({ person, teams, providers, models, imageProviders, usage, selected, onToggleSelect, onSaved }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [lockBusy, setLockBusy] = useState(false);
@@ -53,15 +64,19 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
   }, [open, person.id, person.providerId, person.modelId, person.modelPin, person.modelBlocked]);
 
   const team = teams?.find((t) => t.id === person.teamId);
+  const imageAgent = isImageTeam(team);
+  const providerChoices = imageAgent ? imageProviders || [] : providers || [];
   const modelsForProvider = useMemo(
     () =>
-      (models || []).filter((m) => {
-        if (m.providerId !== draft.providerId || !isChat(m)) return false;
-        if (!m.isPaid) return true;
-        const provider = (providers || []).find((p) => p.id === m.providerId);
-        return Boolean(provider?.paidEnabled);
-      }),
-    [models, providers, draft.providerId],
+      imageAgent
+        ? ((imageProviders || []).find((p) => p.id === draft.providerId)?.models || [])
+        : (models || []).filter((m) => {
+            if (m.providerId !== draft.providerId || !isChat(m)) return false;
+            if (!m.isPaid) return true;
+            const provider = (providers || []).find((p) => p.id === m.providerId);
+            return Boolean(provider?.paidEnabled);
+          }),
+    [models, providers, imageProviders, imageAgent, draft.providerId],
   );
   const capPct = usage && usage.cap > 0 ? Math.min(100, Math.round((usage.used / usage.cap) * 100)) : 0;
 
@@ -208,14 +223,21 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
               onChange={(e) => setDraft({ ...draft, providerId: e.target.value, modelId: '' })}
             >
               <option value="">— none —</option>
-              {(providers || []).map((p) => (
+              {providerChoices.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
               ))}
             </select>
           </Field>
-          <Field label="Model" hint="Only chat-capable models under the chosen provider.">
+          <Field
+            label="Model"
+            hint={
+              imageAgent
+                ? 'Image model from the Image generation tab. Chat assignment skips this agent.'
+                : 'Only chat-capable models under the chosen provider.'
+            }
+          >
             <select
               value={draft.modelId}
               onChange={(e) => setDraft({ ...draft, modelId: e.target.value })}
@@ -327,6 +349,7 @@ export default function AgentsPage() {
   const people = useApi(() => company.people(), []);
   const teams = useApi(() => company.teams(), []);
   const providers = useApi(() => company.providers(), []);
+  const imageProviders = useApi(() => company.imageProviders(), []);
   const capacity = useApi(() => company.capacity(), []);
 
   const [selected, setSelected] = useState(() => new Set());
@@ -373,14 +396,21 @@ export default function AgentsPage() {
   };
 
   const allModels = useMemo(() => (providers.data || []).flatMap((p) => p.models), [providers.data]);
+  const bulkProviders = useMemo(
+    () => [...(providers.data || []), ...(imageProviders.data || [])],
+    [providers.data, imageProviders.data],
+  );  const bulkImageProvider = useMemo(
+    () => (imageProviders.data || []).find((p) => p.id === bulkDraft.providerId),
+    [imageProviders.data, bulkDraft.providerId],
+  );
   const bulkModels = useMemo(
     () =>
-      (providers.data || [])
-        .filter((p) => p.id === bulkDraft.providerId)
-        .flatMap((p) =>
-          (p.models || []).filter((m) => isChat(m) && (!m.isPaid || p.paidEnabled)),
-        ),
-    [providers.data, bulkDraft.providerId],
+      bulkImageProvider
+        ? (bulkImageProvider.models || []).filter((m) => !m.isPaid || bulkImageProvider.paidEnabled)
+        : (providers.data || [])
+            .filter((p) => p.id === bulkDraft.providerId)
+            .flatMap((p) => (p.models || []).filter((m) => isChat(m) && (!m.isPaid || p.paidEnabled))),
+    [providers.data, bulkImageProvider, bulkDraft.providerId],
   );
   const agents = (people.data || []).filter((p) => p.role === 'agent');
   const usageFor = (id) => (capacity.data?.agents || []).find((a) => a.id === id);
@@ -492,9 +522,10 @@ export default function AgentsPage() {
                       onChange={(e) => setBulkDraft({ providerId: e.target.value, modelId: '' })}
                     >
                       <option value="">Choose provider…</option>
-                      {(providers.data || []).map((p) => (
+                      {bulkProviders.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
+                          {bulkImageProvider?.id === p.id ? ' (image)' : ''}
                         </option>
                       ))}
                     </select>
@@ -608,6 +639,7 @@ export default function AgentsPage() {
                     teams={teams.data}
                     providers={providers.data}
                     models={allModels}
+                    imageProviders={imageProviders.data}
                     usage={usageFor(person.id)}
                     selected={selected.has(person.id)}
                     onToggleSelect={toggleSelect}

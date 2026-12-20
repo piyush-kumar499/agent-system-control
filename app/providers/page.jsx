@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
 import LeaderKeysModal from '@/components/LeaderKeysModal';
 import TestProviderModal from '@/components/TestProviderModal';
+import ImageProvidersTab from '@/components/image-providers/ImageProvidersTab';
+import TestImageProviderModal from '@/components/image-providers/TestImageProviderModal';
 import { Badge, Card, Field, Notice, Page, State, money, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -62,18 +64,13 @@ function EvaluationStatus({ evaluation }) {
 
 function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
   const [keyDraft, setKeyDraft] = useState({ label: '', key: '', dailyTokenLimit: '' });
-  const [modelDraft, setModelDraft] = useState({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '', modalities: 'text' });
+  const [modelDraft, setModelDraft] = useState({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '' });
   const [providerDraft, setProviderDraft] = useState({ kind: provider.kind, baseUrl: provider.baseUrl || '' });
-  const [testDraft, setTestDraft] = useState({ modelId: '', prompt: '' });
-  const [testResult, setTestResult] = useState(null);
   const [dailyLimit, setDailyLimit] = useState(String(provider.dailyTokenLimit || 0));
   const [keyLimits, setKeyLimits] = useState({});
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
-  const imageModels = (provider.models || []).filter((model) =>
-    String(model.modalities || '').toLowerCase().split(',').map((v) => v.trim()).includes('image'),
-  );
   const chatModels = (provider.models || []).filter(isChatModel);
   const evaluatedCount = chatModels.filter((model) => model.evaluation).length;
 
@@ -611,7 +608,7 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
         </div>
       ) : (
         <p className="soft" style={{ fontSize: 12.5 }}>
-          No chat models registered yet. Image models are left untouched by quality evaluation.
+          No chat models registered yet. Image providers live in the Image generation tab.
         </p>
       )}
 
@@ -637,16 +634,6 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
             placeholder="0.60"
           />
         </Field>
-        <Field label="Modality" hint="Mark image models so the Image Generation Team can use them.">
-          <select
-            value={modelDraft.modalities}
-            onChange={(e) => setModelDraft({ ...modelDraft, modalities: e.target.value })}
-          >
-            <option value="text">Text / chat</option>
-            <option value="image">Image generation</option>
-            <option value="text,image">Text + image</option>
-          </select>
-        </Field>
         <button
           type="button"
           className="btn btn-sm"
@@ -654,7 +641,7 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
           onClick={() =>
             act('model', async () => {
               await company.createModel({ providerId: provider.id, ...modelDraft });
-              setModelDraft({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '', modalities: 'text' });
+              setModelDraft({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '' });
               return 'Model added';
             })
           }
@@ -663,79 +650,20 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
         </button>
       </div>
 
-      {/* Image generation test — uses active key, never displays it */}
-      {['openai', 'gemini'].includes(provider.kind) ? (
-        <div style={{ marginTop: 16 }}>
-          <h3 style={{ fontSize: 13, margin: '0 0 8px', letterSpacing: '-0.01em' }}>Test image generation</h3>
-          {imageModels.length ? (
-            <div className="inline-form">
-              <Field label="Image model">
-                <select
-                  value={testDraft.modelId || imageModels[0].modelId}
-                  onChange={(e) => setTestDraft({ ...testDraft, modelId: e.target.value })}
-                >
-                  {imageModels.map((model) => (
-                    <option key={model.id} value={model.modelId}>
-                      {model.modelId}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Prompt (optional)">
-                <input
-                  value={testDraft.prompt}
-                  onChange={(e) => setTestDraft({ ...testDraft, prompt: e.target.value })}
-                  placeholder="A bright modern study desk, editorial illustration"
-                />
-              </Field>
-              <button
-                type="button"
-                className="btn btn-quiet btn-sm"
-                disabled={busy === 'test'}
-                onClick={() =>
-                  act('test', async () => {
-                    setTestResult(null);
-                    const result = await company.testImage({
-                      providerId: provider.id,
-                      modelId: testDraft.modelId || imageModels[0].modelId,
-                      prompt: testDraft.prompt,
-                    });
-                    setTestResult(result);
-                    return `Test image generated (${result.width || '?'}×${result.height || '?'}, ${result.elapsedMs}ms)`;
-                  })
-                }
-              >
-                {busy === 'test' ? 'Generating…' : 'Test image generation'}
-              </button>
-            </div>
-          ) : (
-            <p className="soft" style={{ fontSize: 12.5 }}>
-              Add a model with the <strong>image</strong> modality above to enable image generation and testing.
-            </p>
-          )}
-          {testResult?.url ? (
-            <div style={{ marginTop: 10, maxWidth: 340 }}>
-              <img
-                src={testResult.url}
-                alt="Image generation provider test"
-                style={{ width: '100%', borderRadius: 10, display: 'block' }}
-              />
-              <p className="soft" style={{ fontSize: 12, marginTop: 6 }}>
-                {testResult.provider} · {testResult.modelId} · {testResult.width || '?'}×{testResult.height || '?'} ·{' '}
-                {testResult.elapsedMs}ms
-              </p>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
       <Notice tone="ok">{message}</Notice>
       <Notice tone="bad">{error}</Notice>
     </Card>
   );
 }
 
+const TABS = [
+  { id: 'chat', label: 'Chat providers' },
+  { id: 'image', label: 'Image generation' },
+];
+
 export default function ProvidersPage() {
+  const [tab, setTab] = useState('chat');
+  const [imageTest, setImageTest] = useState(null);
   const providers = useApi(() => company.providers(), []);
   const capacity = useApi(() => company.capacity(), []);
   const people = useApi(() => company.people(), []);
@@ -799,22 +727,56 @@ export default function ProvidersPage() {
       <Page
         eyebrow="Setup"
         title="Providers &amp; models"
-        subtitle="Any provider is a row, not a code path. Add an OpenAI-compatible endpoint with its own base URL and it works immediately."
+        subtitle={
+          tab === 'chat'
+            ? 'Any provider is a row, not a code path. Add an OpenAI-compatible endpoint with its own base URL and it works immediately.'
+            : 'Dedicated image providers, keys and models for the Image Generation team. Chat and image credentials stay separate.'
+        }
         actions={
           <span className="row-actions">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setTestTarget({ kind: 'openai', baseUrl: '' })}
-            >
-              Test provider
-            </button>
+            {tab === 'chat' ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setTestTarget({ kind: 'openai', baseUrl: '' })}
+              >
+                Test provider
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setImageTest({ saved: true, kind: 'openai', baseUrl: '' })}
+              >
+                Test image generation
+              </button>
+            )}
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLeaderOpen(true)}>
               Leader keys
             </button>
           </span>
         }
       >
+        <div className="tabs" role="tablist" aria-label="Provider type">
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              className={`tab${tab === item.id ? ' is-active' : ''}`}
+              onClick={() => setTab(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'image' ? <ImageProvidersTab onTest={setImageTest} /> : null}
+
+        {tab === 'chat' ? (
+          <>
+
         <div className="grid grid-3" style={{ marginBottom: 18 }}>
           <div className="card stat-card">
             <span className="stat-label">Providers</span>
@@ -934,9 +896,12 @@ export default function ProvidersPage() {
             <div className="empty">No providers yet. Add the first one above.</div>
           )}
         </State>
+          </>
+        ) : null}
       </Page>
       <LeaderKeysModal open={leaderOpen} onClose={() => setLeaderOpen(false)} />
       <TestProviderModal open={Boolean(testTarget)} initial={testTarget} onClose={() => setTestTarget(null)} />
+      <TestImageProviderModal open={Boolean(imageTest)} initial={imageTest} onClose={() => setImageTest(null)} />
     </Shell>
   );
 }
