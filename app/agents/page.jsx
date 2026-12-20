@@ -54,8 +54,14 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
 
   const team = teams?.find((t) => t.id === person.teamId);
   const modelsForProvider = useMemo(
-    () => (models || []).filter((m) => m.providerId === draft.providerId && isChat(m)),
-    [models, draft.providerId],
+    () =>
+      (models || []).filter((m) => {
+        if (m.providerId !== draft.providerId || !isChat(m)) return false;
+        if (!m.isPaid) return true;
+        const provider = (providers || []).find((p) => p.id === m.providerId);
+        return Boolean(provider?.paidEnabled);
+      }),
+    [models, providers, draft.providerId],
   );
   const capPct = usage && usage.cap > 0 ? Math.min(100, Math.round((usage.used / usage.cap) * 100)) : 0;
 
@@ -368,8 +374,13 @@ export default function AgentsPage() {
 
   const allModels = useMemo(() => (providers.data || []).flatMap((p) => p.models), [providers.data]);
   const bulkModels = useMemo(
-    () => allModels.filter((m) => m.providerId === bulkDraft.providerId && isChat(m)),
-    [allModels, bulkDraft.providerId],
+    () =>
+      (providers.data || [])
+        .filter((p) => p.id === bulkDraft.providerId)
+        .flatMap((p) =>
+          (p.models || []).filter((m) => isChat(m) && (!m.isPaid || p.paidEnabled)),
+        ),
+    [providers.data, bulkDraft.providerId],
   );
   const agents = (people.data || []).filter((p) => p.role === 'agent');
   const usageFor = (id) => (capacity.data?.agents || []).find((a) => a.id === id);

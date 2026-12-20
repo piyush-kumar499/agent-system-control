@@ -431,6 +431,23 @@ button { cursor: pointer; }
 .btn-sm { padding: 6px 13px; font-size: 12.5px; border-radius: 999px; }
 
 .row-actions { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+.paid-switch {
+  display: inline-flex; align-items: center; gap: 7px; padding: 0; border: 0; background: transparent;
+  color: var(--ui-ink-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  user-select: none;
+}
+.paid-switch-track {
+  position: relative; display: inline-block; width: 30px; height: 17px; border-radius: 999px;
+  background: #cbd5e1; transition: background .15s ease;
+}
+.paid-switch-track i {
+  position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .28); transition: transform .15s ease;
+}
+.paid-switch.is-on .paid-switch-track { background: var(--ui-brand); }
+.paid-switch.is-on .paid-switch-track i { transform: translateX(13px); }
+.paid-switch:disabled { opacity: .55; cursor: not-allowed; }
+.paid-switch:focus-visible .paid-switch-track { outline: 2px solid var(--ui-brand); outline-offset: 2px; }
 .inline-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .inline-form .field { margin: 0; min-width: 172px; flex: 1 1 172px; }
 

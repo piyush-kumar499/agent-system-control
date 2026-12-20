@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
 import LeaderKeysModal from '@/components/LeaderKeysModal';
+import TestProviderModal from '@/components/TestProviderModal';
 import { Badge, Card, Field, Notice, Page, State, money, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -59,7 +60,7 @@ function EvaluationStatus({ evaluation }) {
   );
 }
 
-function ProviderBlock({ provider, cap, onChanged }) {
+function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
   const [keyDraft, setKeyDraft] = useState({ label: '', key: '', dailyTokenLimit: '' });
   const [modelDraft, setModelDraft] = useState({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '', modalities: 'text' });
   const [providerDraft, setProviderDraft] = useState({ kind: provider.kind, baseUrl: provider.baseUrl || '' });
@@ -119,12 +120,44 @@ function ProviderBlock({ provider, cap, onChanged }) {
           </Badge>
           <button
             type="button"
+            role="switch"
+            aria-checked={Boolean(provider.paidEnabled)}
+            className={`paid-switch${provider.paidEnabled ? ' is-on' : ''}`}
+            disabled={busy === 'paid'}
+            title={
+              provider.paidEnabled
+                ? 'Paid models are allowed on this provider. Click to allow free models only.'
+                : 'Only free models are shown, evaluated and assigned. Click to also allow paid models.'
+            }
+            onClick={() =>
+              act('paid', () =>
+                company
+                  .updateProvider(provider.id, { paidEnabled: !provider.paidEnabled })
+                  .then(() => (provider.paidEnabled ? 'Paid models hidden — free models only' : 'Paid models allowed')),
+              )
+            }
+          >
+            <span className="paid-switch-track">
+              <i />
+            </span>
+            <span>Paid</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => onTestProvider?.({ kind: provider.kind, baseUrl: provider.baseUrl || '' })}
+          >
+            Test provider
+          </button>
+          <button
+            type="button"
             className="btn btn-ghost btn-sm"
             disabled={busy === 'sync'}
             onClick={() =>
               act('sync', async () => {
                 const result = await company.syncModels(provider.id);
-                return `Synced ${result.synced} models`;
+                const hidden = Number(result.hiddenPaid || 0);
+                return `Synced ${result.synced} models${hidden ? ` (${hidden} paid hidden)` : ''}`;
               })
             }
           >
@@ -408,6 +441,11 @@ function ProviderBlock({ provider, cap, onChanged }) {
       {/* Models */}
       <h3 style={{ fontSize: 13, margin: '0 0 8px', letterSpacing: '-0.01em' }}>
         Models ({provider.models.length})
+        {provider.hiddenPaidModels ? (
+          <span className="soft" style={{ fontWeight: 400, marginLeft: 8 }}>
+            {provider.hiddenPaidModels} paid hidden — turn on Paid to reveal
+          </span>
+        ) : null}
       </h3>
       {provider.models.length ? (
         <div className="table-wrap">
@@ -415,6 +453,7 @@ function ProviderBlock({ provider, cap, onChanged }) {
             <thead>
               <tr>
                 <th>Model</th>
+                <th>Billing</th>
                 <th>Modality</th>
                 <th>Input / 1M</th>
                 <th>Output / 1M</th>
@@ -429,6 +468,9 @@ function ProviderBlock({ provider, cap, onChanged }) {
                     <strong className="mono" style={{ fontSize: 12 }}>
                       {model.modelId}
                     </strong>
+                  </td>
+                  <td>
+                    <Badge tone={model.isPaid ? 'warn' : 'good'}>{model.isPaid ? 'Paid' : 'Free'}</Badge>
                   </td>
                   <td>
                     {String(model.modalities || '')
@@ -463,7 +505,9 @@ function ProviderBlock({ provider, cap, onChanged }) {
         </div>
       ) : (
         <p className="soft" style={{ fontSize: 12.5 }}>
-          No models registered. Use “Fetch models” or add one by hand below.
+          {provider.hiddenPaidModels
+            ? `All ${provider.hiddenPaidModels} registered model${provider.hiddenPaidModels === 1 ? ' is' : 's are'} paid and hidden. Turn on Paid to show them, or fetch models for free ones.`
+            : 'No models registered. Use “Fetch models” or add one by hand below.'}
         </p>
       )}
 
@@ -700,6 +744,7 @@ export default function ProvidersPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [leaderOpen, setLeaderOpen] = useState(false);
+  const [testTarget, setTestTarget] = useState(null);
   const [assignBusy, setAssignBusy] = useState(false);
   const [assignNotice, setAssignNotice] = useState(null);
   const [assignError, setAssignError] = useState(null);
@@ -756,9 +801,18 @@ export default function ProvidersPage() {
         title="Providers &amp; models"
         subtitle="Any provider is a row, not a code path. Add an OpenAI-compatible endpoint with its own base URL and it works immediately."
         actions={
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLeaderOpen(true)}>
-            Leader keys
-          </button>
+          <span className="row-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setTestTarget({ kind: 'openai', baseUrl: '' })}
+            >
+              Test provider
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLeaderOpen(true)}>
+              Leader keys
+            </button>
+          </span>
         }
       >
         <div className="grid grid-3" style={{ marginBottom: 18 }}>
@@ -774,7 +828,7 @@ export default function ProvidersPage() {
           <div className="card stat-card">
             <span className="stat-label">Models</span>
             <strong className="stat">{totalModels}</strong>
-            <span className="stat-note">selectable by agents and leaders</span>
+            <span className="stat-note">free by default · paid per provider</span>
           </div>
         </div>
 
@@ -868,7 +922,13 @@ export default function ProvidersPage() {
         <State loading={providers.loading} error={providers.error} onRetry={providers.reload}>
           {providers.data?.length ? (
             providers.data.map((provider) => (
-              <ProviderBlock key={provider.id} provider={provider} cap={capFor(provider)} onChanged={refresh} />
+              <ProviderBlock
+                key={provider.id}
+                provider={provider}
+                cap={capFor(provider)}
+                onChanged={refresh}
+                onTestProvider={setTestTarget}
+              />
             ))
           ) : (
             <div className="empty">No providers yet. Add the first one above.</div>
@@ -876,6 +936,7 @@ export default function ProvidersPage() {
         </State>
       </Page>
       <LeaderKeysModal open={leaderOpen} onClose={() => setLeaderOpen(false)} />
+      <TestProviderModal open={Boolean(testTarget)} initial={testTarget} onClose={() => setTestTarget(null)} />
     </Shell>
   );
 }
