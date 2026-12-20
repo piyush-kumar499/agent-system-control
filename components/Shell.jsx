@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { clearToken, getToken } from '@/lib/api';
 
 /*
@@ -9,37 +9,53 @@ import { clearToken, getToken } from '@/lib/api';
  * The old shell used next/link. When a page hit a hydration mismatch the client
  * router stopped navigating and the URL never changed, which is exactly the
  * "sidebar does nothing" symptom. A document navigation cannot be cancelled by
- * a client render, so the sidebar always works.
+ * a client render, so the navigation always works.
+ *
+ * Order matters: the owner's highest-priority pages are direct links first,
+ * secondary pages live in dropdown submenus so the bar stays on one row.
  */
 
-const GROUPS = [
+const NAV_ITEMS = [
+  { href: '/', label: 'Dashboard', icon: 'grid' },
+  { href: '/ceo', label: 'CEO', icon: 'crown' },
+  { href: '/manager', label: 'Manager', icon: 'users' },
+  { href: '/reports', label: 'Daily report', icon: 'calendar' },
+  { href: '/owner', label: 'Approvals', icon: 'check' },
   {
-    label: 'Company',
+    key: 'talk',
+    label: 'Talk',
+    icon: 'chat',
     items: [
-      { href: '/', label: 'Dashboard', icon: 'grid' },
-      { href: '/ceo', label: 'CEO', icon: 'crown' },
-      { href: '/manager', label: 'Manager', icon: 'users' },
-      { href: '/talk/ceo', label: 'Talk · CEO', icon: 'chat' },
-      { href: '/talk/manager', label: 'Talk · Manager', icon: 'chat' },
-      { href: '/teams', label: 'Teams', icon: 'layers' },
-      { href: '/research', label: 'Research', icon: 'pulse' },
-      { href: '/images', label: 'Images', icon: 'image' },
-      { href: '/editorial', label: 'Editorial', icon: 'check' },
-      { href: '/office', label: 'Office', icon: 'building' },
-    ],
-  },
-  {
-    label: 'Work',
-    items: [
-      { href: '/agents', label: 'Agents', icon: 'user' },
-      { href: '/activity', label: 'Activity', icon: 'pulse' },
-      { href: '/reports', label: 'Daily report', icon: 'calendar' },
-      { href: '/owner', label: 'Approvals', icon: 'check' },
+      { href: '/talk/ceo', label: 'Talk to CEO', icon: 'chat' },
+      { href: '/talk/manager', label: 'Talk to Manager', icon: 'chat' },
       { href: '/inbox', label: 'Owner inbox', icon: 'mail' },
     ],
   },
   {
+    key: 'team',
+    label: 'Team',
+    icon: 'layers',
+    items: [
+      { href: '/agents', label: 'Agents', icon: 'user' },
+      { href: '/teams', label: 'Teams', icon: 'layers' },
+      { href: '/activity', label: 'Activity', icon: 'pulse' },
+      { href: '/office', label: 'Office', icon: 'building' },
+    ],
+  },
+  {
+    key: 'content',
+    label: 'Content',
+    icon: 'pulse',
+    items: [
+      { href: '/research', label: 'Research', icon: 'pulse' },
+      { href: '/editorial', label: 'Editorial', icon: 'check' },
+      { href: '/images', label: 'Images', icon: 'image' },
+    ],
+  },
+  {
+    key: 'setup',
     label: 'Setup',
+    icon: 'sliders',
     items: [
       { href: '/providers', label: 'Providers & models', icon: 'key' },
       { href: '/settings', label: 'Settings', icon: 'sliders' },
@@ -64,17 +80,39 @@ const ICONS = {
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2',
 };
 
-function Icon({ name }) {
+function Icon({ name, size = 17, className }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" width="17" height="17">
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true" width={size} height={size}>
       <path d={ICONS[name] || ICONS.grid} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
+function Chevron({ className }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true" width="14" height="14">
+      <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function isPathActive(pathname, href) {
+  return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+}
+
 export default function Shell({ children, pathname: givenPath }) {
   const [pathname, setPathname] = useState(givenPath || '');
   const [ready, setReady] = useState(false);
+  const [openMenu, setOpenMenu] = useState(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState({});
+  const navRef = useRef(null);
+  const hamburgerRef = useRef(null);
+  const drawerCloseRef = useRef(null);
+  const hoverTimer = useRef(null);
+  const openByHover = useRef(null);
+
+  const isActive = (href) => isPathActive(pathname, href);
 
   useEffect(() => {
     setPathname(window.location.pathname || '/');
@@ -85,52 +123,343 @@ export default function Shell({ children, pathname: givenPath }) {
     setReady(true);
   }, []);
 
-  const isActive = (href) =>
-    href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+  // Keep the active mobile submenu open when landing on one of its pages.
+  useEffect(() => {
+    const activeGroup = NAV_ITEMS.find(
+      (item) => item.items && item.items.some((sub) => isPathActive(pathname, sub.href)),
+    );
+    if (!activeGroup) return;
+    setOpenGroups((prev) => (prev[activeGroup.key] ? prev : { ...prev, [activeGroup.key]: true }));
+  }, [pathname]);
+
+  // Close a desktop dropdown when clicking anywhere outside the nav.
+  useEffect(() => {
+    if (!openMenu) return undefined;
+    const onPointerDown = (event) => {
+      if (navRef.current && !navRef.current.contains(event.target)) {
+        setOpenMenu(null);
+        openByHover.current = null;
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [openMenu]);
+
+  // Lock page scroll while the mobile drawer is open.
+  useEffect(() => {
+    if (!drawerOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusTimer = window.setTimeout(() => drawerCloseRef.current?.focus(), 40);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.clearTimeout(focusTimer);
+    };
+  }, [drawerOpen]);
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      if (drawerOpen) {
+        setDrawerOpen(false);
+        window.setTimeout(() => hamburgerRef.current?.focus(), 0);
+      }
+      if (openMenu) {
+        setOpenMenu(null);
+        openByHover.current = null;
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen, openMenu]);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth > 1100) {
+        setDrawerOpen(false);
+        setOpenMenu(null);
+        openByHover.current = null;
+      }
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    },
+    [],
+  );
+
+  const clearHoverTimer = () => {
+    if (hoverTimer.current) {
+      window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+  };
+
+  const canHover = () =>
+    typeof window !== 'undefined' &&
+    window.matchMedia('(min-width: 1101px) and (hover: hover)').matches;
+
+  const handlePointerEnter = (key) => (event) => {
+    if (event.pointerType !== 'mouse' || !canHover()) return;
+    clearHoverTimer();
+    openByHover.current = key;
+    setOpenMenu(key);
+  };
+
+  const handlePointerLeave = (key) => (event) => {
+    if (event.pointerType !== 'mouse' || !canHover()) return;
+    clearHoverTimer();
+    hoverTimer.current = window.setTimeout(() => {
+      setOpenMenu((current) => {
+        if (current === key) {
+          openByHover.current = null;
+          return null;
+        }
+        return current;
+      });
+    }, 160);
+  };
+
+  const toggleMenu = (key) => {
+    clearHoverTimer();
+    setOpenMenu((current) => {
+      if (current === key) {
+        // A mouse click right after hover-open should pin the menu open, not
+        // flash it closed before the user can pick an item.
+        if (openByHover.current === key) {
+          openByHover.current = null;
+          return current;
+        }
+        openByHover.current = null;
+        return null;
+      }
+      openByHover.current = null;
+      return key;
+    });
+  };
+
+  const closeDrawer = (restoreFocus = false) => {
+    setDrawerOpen(false);
+    if (restoreFocus) window.setTimeout(() => hamburgerRef.current?.focus(), 0);
+  };
+
+  const signOut = () => {
+    clearToken();
+    window.location.replace('/login');
+  };
+
+  const toggleGroup = (key) =>
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <a className="brand" href="/">
-          <span className="brand-mark">E</span>
-          <span className="brand-text">
-            <strong>Edulari</strong>
-            <small>Agent company</small>
-          </span>
-        </a>
+      <a className="skip-link" href="#main-content">
+        Skip to content
+      </a>
 
-        <nav className="nav">
-          {GROUPS.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <span className="nav-group-label">{group.label}</span>
-              {group.items.map((item) => (
+      <header className="topbar">
+        <div className="topbar-inner">
+          <a className="brand" href="/" aria-label="Edulari Agent Control — dashboard">
+            <span className="brand-mark" aria-hidden="true">E</span>
+            <span className="brand-text">
+              <strong>Edulari</strong>
+              <small>Agent control</small>
+            </span>
+          </a>
+
+          <nav className="topnav" aria-label="Control panel navigation" ref={navRef}>
+            {NAV_ITEMS.map((item) => {
+              if (!item.items) {
+                const active = isActive(item.href);
+                return (
+                  <a
+                    key={item.href}
+                    href={item.href}
+                    className={`topnav-link${active ? ' is-active' : ''}`}
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    {item.label}
+                  </a>
+                );
+              }
+              const active = item.items.some((sub) => isActive(sub.href));
+              const open = openMenu === item.key;
+              const panelId = `topnav-dd-${item.key}`;
+              return (
+                <div
+                  key={item.key}
+                  className="topnav-dd-wrap"
+                  onPointerEnter={handlePointerEnter(item.key)}
+                  onPointerLeave={handlePointerLeave(item.key)}
+                >
+                  <button
+                    type="button"
+                    className={`topnav-link topnav-trigger${active ? ' is-active' : ''}${open ? ' is-open' : ''}`}
+                    aria-haspopup="true"
+                    aria-expanded={open}
+                    aria-controls={panelId}
+                    onClick={() => toggleMenu(item.key)}
+                  >
+                    {item.label}
+                    <Chevron className="topnav-chev" />
+                  </button>
+                  {open ? (
+                    <div className="topnav-dd" id={panelId} role="menu" aria-label={`${item.label} menu`}>
+                      {item.items.map((sub) => {
+                        const subActive = isActive(sub.href);
+                        return (
+                          <a
+                            key={sub.href}
+                            href={sub.href}
+                            role="menuitem"
+                            className={`topnav-dd-item${subActive ? ' is-active' : ''}`}
+                            aria-current={subActive ? 'page' : undefined}
+                            onClick={() => {
+                              setOpenMenu(null);
+                              openByHover.current = null;
+                            }}
+                          >
+                            <Icon name={sub.icon} />
+                            <span>{sub.label}</span>
+                          </a>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </nav>
+
+          <div className="topbar-actions">
+            <button type="button" className="signout-btn" onClick={signOut}>
+              Sign out
+            </button>
+            <button
+              ref={hamburgerRef}
+              type="button"
+              className="hamburger"
+              aria-label={drawerOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={drawerOpen}
+              aria-controls="mobile-navigation"
+              onClick={() => setDrawerOpen((value) => !value)}
+            >
+              <span className="hamburger-bars" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div
+        className={`drawer-scrim${drawerOpen ? ' is-open' : ''}`}
+        onClick={() => closeDrawer()}
+        aria-hidden="true"
+      />
+
+      <aside
+        id="mobile-navigation"
+        className={`mobile-drawer${drawerOpen ? ' is-open' : ''}`}
+        aria-label="Mobile navigation"
+        aria-hidden={!drawerOpen}
+      >
+        <div className="drawer-head">
+          <a className="brand" href="/" onClick={() => closeDrawer()}>
+            <span className="brand-mark" aria-hidden="true">E</span>
+            <span className="brand-text">
+              <strong>Edulari</strong>
+              <small>Agent control</small>
+            </span>
+          </a>
+          <button
+            ref={drawerCloseRef}
+            type="button"
+            className="drawer-close"
+            aria-label="Close navigation menu"
+            onClick={() => closeDrawer(true)}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <nav className="drawer-nav" aria-label="Control panel navigation">
+          {NAV_ITEMS.map((item) => {
+            if (!item.items) {
+              const active = isActive(item.href);
+              return (
                 <a
                   key={item.href}
                   href={item.href}
-                  className={`nav-link${isActive(item.href) ? ' is-active' : ''}`}
-                  aria-current={isActive(item.href) ? 'page' : undefined}
+                  className={`drawer-link${active ? ' is-active' : ''}`}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => closeDrawer()}
                 >
-                  <Icon name={item.icon} />
-                  <span>{item.label}</span>
+                  <span className="drawer-item-label">
+                    <Icon name={item.icon} />
+                    <span>{item.label}</span>
+                  </span>
                 </a>
-              ))}
-            </div>
-          ))}
+              );
+            }
+            const active = item.items.some((sub) => isActive(sub.href));
+            const expanded = Boolean(openGroups[item.key]);
+            const panelId = `drawer-group-${item.key}`;
+            return (
+              <div key={item.key} className={`drawer-group${active ? ' is-active' : ''}`}>
+                <button
+                  type="button"
+                  className="drawer-group-btn"
+                  aria-expanded={expanded}
+                  aria-controls={panelId}
+                  onClick={() => toggleGroup(item.key)}
+                >
+                  <span className="drawer-item-label">
+                    <Icon name={item.icon} className="icon" />
+                    <span>{item.label}</span>
+                  </span>
+                  <Chevron className="chev" />
+                </button>
+                <div id={panelId} className="drawer-group-panel" hidden={!expanded}>
+                  {item.items.map((sub) => {
+                    const subActive = isActive(sub.href);
+                    return (
+                      <a
+                        key={sub.href}
+                        href={sub.href}
+                        className={`drawer-sublink${subActive ? ' is-active' : ''}`}
+                        aria-current={subActive ? 'page' : undefined}
+                        onClick={() => closeDrawer()}
+                      >
+                        <Icon name={sub.icon} size={16} />
+                        <span>{sub.label}</span>
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </nav>
 
-        <button
-          type="button"
-          className="sidebar-signout"
-          onClick={() => {
-            clearToken();
-            window.location.replace('/login');
-          }}
-        >
-          Sign out
-        </button>
+        <div className="drawer-foot">
+          <button type="button" className="signout-btn" onClick={signOut}>
+            Sign out
+          </button>
+        </div>
       </aside>
 
-      <main className="main">{ready ? children : null}</main>
+      <main className="main" id="main-content">
+        {ready ? children : null}
+      </main>
     </div>
   );
 }

@@ -85,7 +85,7 @@ export default function ReportsPage() {
               max={todayIst()}
               onChange={(e) => setDay(e.target.value || todayIst())}
               aria-label="Report day"
-              style={{ width: 170 }}
+              style={{ width: 170, maxWidth: '100%' }}
             />
             <button type="button" className="btn" onClick={() => generate(true)} disabled={generating}>
               {generating ? 'Writing…' : 'Write report now'}
