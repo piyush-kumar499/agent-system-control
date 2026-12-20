@@ -809,6 +809,50 @@ td strong { font-weight: 600; }
 .danger-zone { margin-top: 22px; border-top: 1px solid #7f1d1d; padding-top: 12px; }
 .danger-zone h3 { color: var(--bad); margin: 0 0 6px; }
 .room-modal table tr { cursor: pointer; }
+
+/* Light modal used by the provider setup page. */
+.leader-config-modal {
+  width: min(780px, 100%);
+  background: #fff;
+  color: var(--ui-ink);
+  border-color: var(--ui-line);
+}
+.leader-config-modal .modal-head h2 { color: var(--ui-ink); }
+.leader-config-modal .modal-head p,
+.leader-config-modal .modal-body .muted,
+.leader-config-modal .modal-body .soft { color: var(--ui-muted); }
+.leader-config-modal .modal-tabs { border-bottom-color: var(--ui-line); }
+.leader-config-modal .modal-tabs button { color: var(--ui-muted); }
+.leader-config-modal .modal-tabs button:hover { color: var(--ui-ink); }
+.leader-config-modal .modal-tabs button.active { color: var(--ui-ink); border-color: var(--ui-brand); }
+.leader-config-modal .modal-body { color: var(--ui-ink); }
+.leader-config-modal .modal-body h3 { color: var(--ui-ink); }
+.leader-config-modal .modal-body label { color: var(--ui-ink-2); }
+.leader-config-modal .modal-body input,
+.leader-config-modal .modal-body select {
+  color: var(--ui-ink);
+  background: #fff;
+  border-color: var(--ui-line-strong);
+}
+.leader-config-modal .modal-body input:focus,
+.leader-config-modal .modal-body select:focus {
+  border-color: var(--ui-brand);
+  box-shadow: 0 0 0 3px rgba(91, 91, 245, .16);
+}
+.leader-config-modal .modal-body .field small { color: var(--ui-soft); }
+.leader-config-modal .modal-body .btn-ghost {
+  background: transparent;
+  color: var(--ui-ink-2);
+}
+.leader-config-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.leader-config-modal .notice { color: #047857; }
+.leader-config-modal .notice--bad { color: var(--ui-red); }
 .notice { color: var(--good); font-size: 13px; }
 .dry-run { max-height: 280px; overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 11px; color: var(--muted); }
 .office-2d { height: 100%; overflow: auto; display: grid; place-items: center; }

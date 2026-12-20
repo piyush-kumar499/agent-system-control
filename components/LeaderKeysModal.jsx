@@ -1,0 +1,325 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Badge, Field, Notice } from '@/components/Ui';
+import { company } from '@/lib/api';
+
+const KINDS = [
+  { value: 'openai', label: 'OpenAI-compatible' },
+  { value: 'anthropic', label: 'Anthropic' },
+  { value: 'gemini', label: 'Google Gemini' },
+  { value: 'mock', label: 'Built-in simulator' },
+];
+
+const EMPTY = {
+  kind: 'openai',
+  baseUrl: '',
+  modelId: '',
+  apiKey: '',
+  models: [],
+};
+
+function defaultBaseUrl(kind) {
+  if (kind === 'gemini') return 'https://generativelanguage.googleapis.com/v1beta';
+  if (kind === 'anthropic') return 'https://api.anthropic.com/v1';
+  return 'https://api.openai.com/v1';
+}
+
+function LeaderConfigForm({ role, config, onChanged }) {
+  const roleName = role === 'ceo' ? 'CEO' : 'Manager';
+  const [draft, setDraft] = useState(EMPTY);
+  const [busy, setBusy] = useState('');
+  const [notice, setNotice] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    setDraft({
+      kind: config?.kind || 'openai',
+      baseUrl: config?.baseUrl || '',
+      modelId: config?.modelId || '',
+      apiKey: '',
+      models: config?.models || [],
+    });
+  }, [role, config?.kind, config?.baseUrl, config?.modelId, config?.keySet, config?.updatedAt]);
+
+  const act = async (name, fn) => {
+    setBusy(name);
+    setNotice(null);
+    setError(null);
+    try {
+      const message = await fn();
+      if (message) setNotice(message);
+    } catch (err) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const fetchModels = () =>
+    act('fetch', async () => {
+      const result = await company.fetchLeaderModels(role, {
+        kind: draft.kind,
+        baseUrl: draft.baseUrl.trim(),
+        apiKey: draft.apiKey.trim() || undefined,
+      });
+      const models = Array.isArray(result?.models) ? result.models : [];
+      setDraft((current) => ({ ...current, models }));
+      return models.length
+        ? `Found ${models.length} model${models.length === 1 ? '' : 's'}`
+        : 'The provider returned no models';
+    });
+
+  const save = () =>
+    act('save', async () => {
+      if (!draft.modelId.trim()) throw new Error('Choose a model or enter a model id first');
+      const saved = await company.saveLeaderConfig(role, {
+        kind: draft.kind,
+        baseUrl: draft.baseUrl.trim(),
+        modelId: draft.modelId.trim(),
+        apiKey: draft.apiKey.trim() || undefined,
+        models: draft.models,
+      });
+      setDraft((current) => ({ ...current, apiKey: '' }));
+      onChanged(saved);
+      return `${roleName} provider saved — keys stay masked`;
+    });
+
+  const clearKey = () =>
+    act('clear', async () => {
+      if (!window.confirm(`Remove the saved API key for the ${roleName}?`)) return null;
+      const saved = await company.saveLeaderConfig(role, { clearKey: true });
+      onChanged(saved);
+      return `${roleName} API key removed`;
+    });
+
+  const removeConfig = () =>
+    act('remove', async () => {
+      if (!window.confirm(`Remove the ${roleName} dedicated provider configuration?`)) return null;
+      await company.deleteLeaderConfig(role);
+      onChanged(null);
+      return `${roleName} provider configuration removed`;
+    });
+
+  const models = Array.isArray(draft.models) ? draft.models : [];
+  const listId = `leader-models-${role}`;
+
+  return (
+    <div>
+      <div className="leader-config-status">
+        <Badge tone={config?.keySet ? 'good' : 'warn'}>{config?.keySet ? 'Key saved' : 'No key saved'}</Badge>
+        {config?.modelId ? <Badge tone="neutral">{config.modelId}</Badge> : null}
+        {config?.lastError ? (
+          <span className="soft" style={{ fontSize: 12 }}>
+            Last error: {config.lastError}
+          </span>
+        ) : null}
+      </div>
+
+      <p className="soft" style={{ fontSize: 12.5, margin: '0 0 16px' }}>
+        This key is used only by the {roleName}. If it fails, the other leader&apos;s key is tried next. Regular
+        agents and teams never see or use it.
+      </p>
+
+      <div className="form-grid">
+        <Field label="Provider kind" hint="Same wire formats as the normal provider settings.">
+          <select
+            value={draft.kind}
+            onChange={(e) => setDraft({ ...draft, kind: e.target.value })}
+          >
+            {KINDS.map((kind) => (
+              <option key={kind.value} value={kind.value}>
+                {kind.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          label="Base URL"
+          hint={
+            draft.kind === 'openai'
+              ? 'OpenAI-compatible root ending at /v1.'
+              : draft.kind === 'anthropic'
+                ? 'Default: https://api.anthropic.com/v1'
+                : draft.kind === 'gemini'
+                  ? 'Default: https://generativelanguage.googleapis.com/v1beta'
+                  : 'The built-in simulator needs no base URL or key.'
+          }
+        >
+          <input
+            value={draft.baseUrl}
+            onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
+            placeholder={defaultBaseUrl(draft.kind)}
+          />
+        </Field>
+      </div>
+
+      <Field
+        label="API key"
+        hint={
+          config?.keySet
+            ? `Saved key is masked (${config.keyMask}). Leave blank to keep it, or paste a new key to replace it.`
+            : `Paste the ${roleName}-only API key. It is encrypted before saving.`
+        }
+      >
+        <input
+          type="password"
+          value={draft.apiKey}
+          onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
+          placeholder={config?.keySet ? '•••••••• (unchanged)' : 'sk-…'}
+          autoComplete="off"
+        />
+      </Field>
+
+      <div className="inline-form" style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          disabled={busy === 'fetch' || (draft.kind !== 'mock' && !draft.baseUrl.trim() && draft.kind === 'openai')}
+          onClick={fetchModels}
+        >
+          {busy === 'fetch' ? 'Fetching…' : 'Fetch models'}
+        </button>
+        <button type="button" className="btn btn-sm" disabled={busy === 'save'} onClick={save}>
+          {busy === 'save' ? 'Saving…' : 'Save provider'}
+        </button>
+        {config?.keySet ? (
+          <button type="button" className="btn btn-quiet btn-sm" disabled={busy === 'clear'} onClick={clearKey}>
+            {busy === 'clear' ? 'Removing…' : 'Remove key'}
+          </button>
+        ) : null}
+        {config ? (
+          <button type="button" className="btn btn-danger btn-sm" disabled={busy === 'remove'} onClick={removeConfig}>
+            {busy === 'remove' ? 'Removing…' : 'Remove config'}
+          </button>
+        ) : null}
+      </div>
+
+      {models.length ? (
+        <Field label={`Fetched models (${models.length})`} hint="Pick one here or type a model id manually below.">
+          <select
+            value={models.some((model) => model.modelId === draft.modelId) ? draft.modelId : ''}
+            onChange={(e) => setDraft({ ...draft, modelId: e.target.value })}
+          >
+            <option value="">Choose a model…</option>
+            {models.map((model) => (
+              <option key={model.modelId} value={model.modelId}>
+                {model.modelId}
+                {model.label && model.label !== model.modelId ? ` — ${model.label}` : ''}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : null}
+
+      <Field label="Model id" hint="Use Fetch models or enter any chat model id by hand.">
+        <input
+          list={listId}
+          value={draft.modelId}
+          onChange={(e) => setDraft({ ...draft, modelId: e.target.value })}
+          placeholder="gpt-4o-mini"
+          autoComplete="off"
+        />
+        <datalist id={listId}>
+          {models.map((model) => (
+            <option key={model.modelId} value={model.modelId} />
+          ))}
+        </datalist>
+      </Field>
+
+      <Notice tone="ok">{notice}</Notice>
+      <Notice tone="bad">{error}</Notice>
+    </div>
+  );
+}
+
+export default function LeaderKeysModal({ open, onClose }) {
+  const [tab, setTab] = useState('ceo');
+  const [data, setData] = useState({ ceo: null, manager: null });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    company
+      .leaderConfigs()
+      .then((result) => {
+        if (!alive) return;
+        setData({ ceo: result?.ceo || null, manager: result?.manager || null });
+      })
+      .catch((err) => {
+        if (alive) setError(err?.message || String(err));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => {
+      if (event.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const updateRole = (role, config) => setData((current) => ({ ...current, [role]: config }));
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal leader-config-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Leader provider keys"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-head">
+          <div>
+            <h2>Leader provider keys</h2>
+            <p className="muted">
+              Dedicated provider, model and API key for the CEO and Manager only. If one fails, the other is tried
+              automatically.
+            </p>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <div className="modal-tabs" role="tablist" aria-label="Leader">
+          {['ceo', 'manager'].map((role) => (
+            <button
+              key={role}
+              type="button"
+              role="tab"
+              aria-selected={tab === role}
+              className={tab === role ? 'active' : ''}
+              onClick={() => setTab(role)}
+            >
+              {role === 'ceo' ? 'CEO' : 'Manager'}
+              {data[role]?.keySet ? ' · configured' : ''}
+            </button>
+          ))}
+        </div>
+
+        <div className="modal-body">
+          {loading ? <p className="soft">Loading…</p> : null}
+          {error ? <Notice tone="bad">{error}</Notice> : null}
+          {!loading && !error ? (
+            <LeaderConfigForm key={tab} role={tab} config={data[tab]} onChanged={(config) => updateRole(tab, config)} />
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}

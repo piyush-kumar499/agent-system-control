@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
+import LeaderKeysModal from '@/components/LeaderKeysModal';
 import { Badge, Card, Field, Notice, Page, State, money, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -534,6 +535,7 @@ export default function ProvidersPage() {
   const [draft, setDraft] = useState({ name: '', kind: 'openai', baseUrl: '', notes: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [leaderOpen, setLeaderOpen] = useState(false);
 
   const refresh = async () => {
     await Promise.all([providers.reload(), capacity.reload()]);
@@ -569,6 +571,11 @@ export default function ProvidersPage() {
         eyebrow="Setup"
         title="Providers &amp; models"
         subtitle="Any provider is a row, not a code path. Add an OpenAI-compatible endpoint with its own base URL and it works immediately."
+        actions={
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLeaderOpen(true)}>
+            Leader keys
+          </button>
+        }
       >
         <div className="grid grid-3" style={{ marginBottom: 18 }}>
           <div className="card stat-card">
@@ -631,6 +638,7 @@ export default function ProvidersPage() {
           )}
         </State>
       </Page>
+      <LeaderKeysModal open={leaderOpen} onClose={() => setLeaderOpen(false)} />
     </Shell>
   );
 }
