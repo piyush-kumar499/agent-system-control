@@ -102,6 +102,16 @@ export default function DashboardPage() {
                     <span>Held by SEO gate</span>
                     <strong>{data.counts.heldBlogs ?? 0}</strong>
                   </div>
+                  <div>
+                    <span>Live on Edulari</span>
+                    <strong>
+                      <a href="/blogs">{data.counts.liveBlogs ?? 0}</a>
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Removed posts</span>
+                    <strong>{data.counts.removedBlogs ?? 0}</strong>
+                  </div>
                 </div>
               </Card>
 

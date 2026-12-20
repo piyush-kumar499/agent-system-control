@@ -48,6 +48,7 @@ const NAV_ITEMS = [
     icon: 'pulse',
     items: [
       { href: '/research', label: 'Research', icon: 'pulse' },
+      { href: '/blogs', label: 'Blogs', icon: 'calendar' },
       { href: '/editorial', label: 'Editorial', icon: 'check' },
       { href: '/images', label: 'Images', icon: 'image' },
     ],
