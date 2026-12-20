@@ -33,6 +33,7 @@ const GROUPS = [
     items: [
       { href: '/agents', label: 'Agents', icon: 'user' },
       { href: '/activity', label: 'Activity', icon: 'pulse' },
+      { href: '/reports', label: 'Daily report', icon: 'calendar' },
       { href: '/owner', label: 'Approvals', icon: 'check' },
       { href: '/inbox', label: 'Owner inbox', icon: 'mail' },
     ],
@@ -60,6 +61,7 @@ const ICONS = {
   chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
   sliders: 'M4 7h10M18 7h2M4 17h4M12 17h8M15 4v6M9 14v6',
   image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M8.5 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+  calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2',
 };
 
 function Icon({ name }) {

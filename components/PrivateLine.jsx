@@ -1,8 +1,21 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Card, Field, Notice, Page, State, relativeTime, useApi } from '@/components/Ui';
-import { company } from '@/lib/api';
+import { company, streamThread } from '@/lib/api';
+
+function ActionList({ actions }) {
+  if (!actions?.length) return null;
+  return (
+    <ul className="msg-actions">
+      {actions.map((action, index) => (
+        <li key={`${action.action || 'action'}-${index}`} className={action.ok ? '' : 'is-bad'}>
+          {action.summary}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function Message({ message }) {
   if (message.kind === 'private-marker') {
@@ -21,7 +34,39 @@ function Message({ message }) {
         <span>→ {message.toRole || 'everyone'}</span>
         <span>· {relativeTime(message.createdAt)}</span>
       </div>
-      <div className="msg-body">{message.body}</div>
+      <div className="msg-body">
+        <span className="msg-text">{message.body}</span>
+        <ActionList actions={message.meta?.actions} />
+      </div>
+    </div>
+  );
+}
+
+function LiveMessage({ role, leaderName, live }) {
+  const hasText = Boolean(live.text);
+  return (
+    <div className={`msg msg--${role} msg--live`} aria-live="polite">
+      <div className="msg-head">
+        <strong>{leaderName || (role === 'ceo' ? 'CEO' : 'Manager')}</strong>
+        <span>→ you</span>
+        <span>· now</span>
+      </div>
+      <div className="msg-body">
+        {hasText ? (
+          <span className="msg-text stream-caret">{live.text}</span>
+        ) : (
+          <span className="thinking" role="status">
+            <span className="typing" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            {live.status || 'Thinking…'}
+          </span>
+        )}
+        {hasText && live.status ? <small className="soft stream-status">{live.status}</small> : null}
+        <ActionList actions={live.actions} />
+      </div>
     </div>
   );
 }
@@ -34,32 +79,81 @@ export default function PrivateLine({ role }) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [live, setLive] = useState(null);
+  const [extra, setExtra] = useState([]);
   const [shareDraft, setShareDraft] = useState({ granteeRole: 'manager', granteeName: '', level: 'read' });
   const [shareBusy, setShareBusy] = useState('');
+  const abortRef = useRef(null);
+  const scrollRef = useRef(null);
 
   const leader = thread.data?.leader;
   const shares = thread.data?.shares || [];
   const messages = thread.data?.messages || [];
+  const allMessages = [...messages, ...extra];
   const agentNames = useMemo(
     () => (people.data || []).filter((p) => p.role !== 'ceo' && p.role !== 'manager').map((p) => p.name),
     [people.data],
   );
 
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, extra.length, live?.text, live?.status]);
+
   const send = async () => {
-    if (!draft.trim()) return;
+    const text = draft.trim();
+    if (!text || busy) return;
     setBusy(true);
     setError(null);
+    setDraft('');
+    setExtra([]);
+    setLive({ status: 'Thinking…', text: '', actions: [] });
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const result = await company.postThread(kind, draft.trim());
-      setDraft('');
-      thread.setData(result);
-      // The CEO/Manager answers on the cycle that the post kicks off.
-      setTimeout(() => thread.reload().catch(() => {}), 1200);
+      await streamThread(kind, text, {
+        signal: controller.signal,
+        onEvent: (event) => {
+          if (event.type === 'accepted' && event.message) {
+            setExtra((prev) => [...prev, event.message]);
+          } else if (event.type === 'status') {
+            setLive((prev) => ({ ...(prev || { text: '', actions: [] }), status: event.text }));
+          } else if (event.type === 'delta') {
+            setLive((prev) => ({
+              ...(prev || { actions: [] }),
+              status: null,
+              text: `${prev?.text || ''}${event.text || ''}`,
+            }));
+          } else if (event.type === 'action' && event.result) {
+            setLive((prev) => ({
+              ...(prev || { text: '', status: null }),
+              actions: [...(prev?.actions || []), event.result],
+            }));
+          } else if (event.type === 'message' && event.message) {
+            setExtra((prev) => [...prev, event.message]);
+            setLive(null);
+          } else if (event.type === 'error') {
+            setError(event.message || 'The reply did not come through.');
+          }
+        },
+      });
     } catch (err) {
-      setError(err.message);
+      if (err?.name !== 'AbortError') setError(err.message);
     } finally {
       setBusy(false);
+      abortRef.current = null;
+      setLive(null);
+      try {
+        await thread.reload();
+        setExtra([]);
+      } catch {
+        // Keep the messages we already streamed if the refresh fails.
+      }
     }
+  };
+
+  const stop = () => {
+    abortRef.current?.abort();
   };
 
   const grant = async () => {
@@ -121,42 +215,62 @@ export default function PrivateLine({ role }) {
       title={isCeo ? 'Talk to the CEO' : 'Talk to the Manager'}
       subtitle={
         leader
-          ? `Private between you and ${leader.name}. Nobody else reads it unless you share it — and you can revoke a share at any time.`
+          ? `Private between you and ${leader.name}. Replies arrive live in plain language, and the leader can make safe changes for you.`
           : `Private between you and the ${isCeo ? 'CEO' : 'Manager'}.`
       }
       actions={
-        <a className="btn btn-ghost" href={isCeo ? '/ceo' : '/manager'}>
-          Open {isCeo ? 'CEO' : 'Manager'} page
-        </a>
+        <>
+          <a className="btn btn-ghost" href="/reports">
+            Daily report
+          </a>
+          <a className="btn btn-ghost" href={isCeo ? '/ceo' : '/manager'}>
+            Open {isCeo ? 'CEO' : 'Manager'} page
+          </a>
+        </>
       }
     >
       <div className="talk-layout">
         <Card
           title={`You ↔ ${leader?.name || (isCeo ? 'CEO' : 'Manager')}`}
-          subtitle="Short, direct exchanges. The leader answers on the next cycle."
+          subtitle="Ask anything, or tell the leader what to change. The reply streams in as it is written."
         >
           <div className="talk-banner">
             <Badge tone="good">Private</Badge>
             <span>Only you and {leader?.name || `the ${isCeo ? 'CEO' : 'Manager'}`} can read this line.</span>
           </div>
           <State loading={thread.loading} error={thread.error} onRetry={thread.reload}>
-            <div className="thread">
-              {messages.length ? (
-                messages.map((message) => <Message key={message.id} message={message} />)
-              ) : (
+            <div className="thread" ref={scrollRef} aria-live="polite">
+              {allMessages.map((message) => (
+                <Message key={message.id} message={message} />
+              ))}
+              {live ? <LiveMessage role={role} leaderName={leader?.name} live={live} /> : null}
+              {!allMessages.length && !live ? (
                 <div className="empty">Nothing said yet. Write the first message.</div>
-              )}
+              ) : null}
             </div>
             <div className="composer">
               <textarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
                 placeholder={`Write privately to the ${isCeo ? 'CEO' : 'Manager'}…`}
+                disabled={busy}
               />
+              {busy ? (
+                <button type="button" className="btn btn-ghost" onClick={stop}>
+                  Stop
+                </button>
+              ) : null}
               <button type="button" className="btn" onClick={send} disabled={busy || !draft.trim()}>
-                {busy ? 'Sending…' : 'Send'}
+                {busy ? 'Thinking…' : 'Send'}
               </button>
             </div>
+            <p className="soft composer-hint">Enter sends · Shift + Enter adds a new line</p>
             <Notice tone="bad">{error}</Notice>
           </State>
         </Card>
@@ -254,6 +368,39 @@ export default function PrivateLine({ role }) {
               Sharing exposes the whole history so far. The leader may pass it on to someone else, and that is logged in
               your Inbox. Revoking stops access from then on; it never deletes what was read.
             </p>
+          </Card>
+
+          <Card title="What the leader can change" subtitle="Safe changes happen right from this chat.">
+            <ul className="listing">
+              <li>
+                <span className="listing-main">
+                  <strong>Settings</strong>
+                  <small>SEO score floor, research quota, autonomy, auto-publish and task window.</small>
+                </span>
+                <Badge tone="good">Allowed</Badge>
+              </li>
+              <li>
+                <span className="listing-main">
+                  <strong>Pages</strong>
+                  <small>Dashboard, editorial, research, teams, activity, reports and more.</small>
+                </span>
+                <Badge tone="good">Allowed</Badge>
+              </li>
+              <li>
+                <span className="listing-main">
+                  <strong>Work</strong>
+                  <small>Run a cycle or research scan, approve research, assign or publish drafts.</small>
+                </span>
+                <Badge tone="good">Allowed</Badge>
+              </li>
+              <li>
+                <span className="listing-main">
+                  <strong>Money, keys, deletion, emergency stop</strong>
+                  <small>These always stay with you and are never done from chat.</small>
+                </span>
+                <Badge tone="warn">Owner only</Badge>
+              </li>
+            </ul>
           </Card>
 
           <Card title="How this differs from the group" subtitle="CEO ↔ Manager stays a two-way record you can read.">
