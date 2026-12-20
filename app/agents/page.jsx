@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Field, Notice, Page, State, StatusBadge, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
@@ -29,6 +29,28 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
     tokenCap: String(person.tokenCap || 0),
   });
   const [teamId, setTeamId] = useState(person.teamId || '');
+  const [autoState, setAutoState] = useState(null);
+  const [stateLoading, setStateLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    setStateLoading(true);
+    company
+      .modelState(person.id)
+      .then((result) => {
+        if (alive) setAutoState(result);
+      })
+      .catch(() => {
+        if (alive) setAutoState(null);
+      })
+      .finally(() => {
+        if (alive) setStateLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, person.id, person.providerId, person.modelId, person.modelPin, person.modelBlocked]);
 
   const team = teams?.find((t) => t.id === person.teamId);
   const modelsForProvider = useMemo(
@@ -56,6 +78,19 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
       setMessage(error.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const togglePolicy = async (field) => {
+    setLockBusy(true);
+    setMessage(null);
+    try {
+      await company.setModelPolicy(person.id, { [field]: !person[field] });
+      await onSaved();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLockBusy(false);
     }
   };
 
@@ -88,6 +123,18 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
                 <Badge tone="neutral">Locked</Badge>
               </>
             ) : null}
+            {person.modelPin ? (
+              <>
+                {' '}
+                <Badge tone="good">Pinned</Badge>
+              </>
+            ) : null}
+            {person.modelBlocked ? (
+              <>
+                {' '}
+                <Badge tone="warn">Auto frozen</Badge>
+              </>
+            ) : null}
           </strong>
           <small>
             {team?.name || 'Unassigned'} · {person.subject}
@@ -97,6 +144,24 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
       <div className="row-actions">
         <StatusBadge status={person.status} />
         {person.providerId ? <Badge tone="good">Model set</Badge> : <Badge tone="warn">No model yet</Badge>}
+        <button
+          type="button"
+          className="btn btn-quiet btn-sm"
+          onClick={() => togglePolicy('modelPin')}
+          disabled={lockBusy}
+          title="Pinned agents keep this model; the sub-managers still store backups for runtime fallback."
+        >
+          {person.modelPin ? 'Unpin' : 'Pin model'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-quiet btn-sm"
+          onClick={() => togglePolicy('modelBlocked')}
+          disabled={lockBusy}
+          title="Freeze automatic model changes and backup rebuilds for this agent."
+        >
+          {person.modelBlocked ? 'Unfreeze auto' : 'Freeze auto'}
+        </button>
         <button
           type="button"
           className="btn btn-quiet btn-sm"
@@ -186,6 +251,60 @@ function AgentCard({ person, teams, providers, models, usage, selected, onToggle
               placeholder="0"
             />
           </Field>
+          <div className="model-auto-state" style={{ marginBottom: 12 }}>
+            <p className="soft" style={{ fontSize: 12, margin: '0 0 6px' }}>
+              Automatic assignment:{' '}
+              <strong>
+                {person.modelBlocked
+                  ? 'frozen (blocked)'
+                  : person.modelPin
+                    ? 'frozen (pinned)'
+                    : person.locked
+                      ? 'frozen (locked)'
+                      : 'active'}
+              </strong>
+              {autoState ? ` · difficulty ${Number(autoState.difficulty || 0).toFixed(2)}` : ''}
+            </p>
+            {stateLoading ? (
+              <small className="soft">Loading backups…</small>
+            ) : autoState ? (
+              <>
+                <small className="soft" style={{ display: 'block', marginBottom: 4 }}>
+                  Ranked runtime backups
+                </small>
+                {autoState.backups?.length ? (
+                  <div className="row-actions" style={{ marginBottom: 8 }}>
+                    {autoState.backups.map((backup) => (
+                      <span key={backup.id} title={`Rank ${backup.rank + 1} · score ${backup.score}`}>
+                        <Badge tone="neutral">
+                          #{backup.rank + 1} {backup.modelId} · {Number(backup.score || 0).toFixed(0)}
+                        </Badge>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <small className="soft" style={{ display: 'block', marginBottom: 8 }}>
+                    No backups yet (evaluated chat models are needed).
+                  </small>
+                )}
+                {autoState.assignments?.length ? (
+                  <>
+                    <small className="soft" style={{ display: 'block', marginBottom: 4 }}>
+                      Recent assignment changes
+                    </small>
+                    <ul style={{ margin: '0 0 8px', paddingLeft: 16, fontSize: 12 }}>
+                      {autoState.assignments.slice(0, 4).map((entry) => (
+                        <li key={entry.id} className="soft">
+                          {entry.kind === 'manual' ? 'Manual' : 'Auto'}: {entry.fromModelId || '—'} →{' '}
+                          <strong>{entry.toModelId}</strong> by {entry.actor || 'sub-manager'}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+              </>
+            ) : null}
+          </div>
           <div className="row-actions">
             <button type="button" className="btn btn-sm" onClick={save} disabled={busy}>
               {busy ? 'Saving…' : 'Save'}

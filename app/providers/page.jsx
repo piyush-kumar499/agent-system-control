@@ -20,6 +20,45 @@ function tokens(value) {
   return String(n);
 }
 
+const NON_CHAT = /embed|whisper|tts|speech|dall-e|image|rerank|moderation|audio|transcribe|guard|safety/i;
+const isChatModel = (model) => {
+  if (!model || NON_CHAT.test(model.modelId || '')) return false;
+  const modalities = String(model.modalities || 'text')
+    .toLowerCase()
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  return !modalities.length || modalities.includes('text');
+};
+
+function whenFuture(iso) {
+  if (!iso) return '';
+  const ms = Date.parse(iso) - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return 'soon';
+  if (ms < 60_000) return `in ${Math.ceil(ms / 1000)}s`;
+  if (ms < 3_600_000) return `in ${Math.ceil(ms / 60_000)}m`;
+  if (ms < 86_400_000) return `in ${Math.ceil(ms / 3_600_000)}h`;
+  return `in ${Math.ceil(ms / 86_400_000)}d`;
+}
+
+const EVAL_TONE = { ok: 'good', degraded: 'warn', cooldown: 'warn', error: 'bad', pending: 'neutral' };
+const EVAL_LABEL = { ok: 'OK', degraded: 'Degraded', cooldown: 'Cooldown', error: 'Error', pending: 'Pending' };
+
+function EvaluationStatus({ evaluation }) {
+  if (!evaluation) return <Badge tone="neutral">Not evaluated</Badge>;
+  const label = EVAL_LABEL[evaluation.status] || evaluation.status;
+  return (
+    <>
+      <Badge tone={EVAL_TONE[evaluation.status] || 'neutral'}>{label}</Badge>
+      {evaluation.coolingDown && evaluation.cooldownUntil ? (
+        <small className="soft" style={{ display: 'block', marginTop: 3 }}>
+          retry {whenFuture(evaluation.cooldownUntil)}
+        </small>
+      ) : null}
+    </>
+  );
+}
+
 function ProviderBlock({ provider, cap, onChanged }) {
   const [keyDraft, setKeyDraft] = useState({ label: '', key: '', dailyTokenLimit: '' });
   const [modelDraft, setModelDraft] = useState({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '', modalities: 'text' });
@@ -34,6 +73,8 @@ function ProviderBlock({ provider, cap, onChanged }) {
   const imageModels = (provider.models || []).filter((model) =>
     String(model.modalities || '').toLowerCase().split(',').map((v) => v.trim()).includes('image'),
   );
+  const chatModels = (provider.models || []).filter(isChatModel);
+  const evaluatedCount = chatModels.filter((model) => model.evaluation).length;
 
   useEffect(() => {
     setProviderDraft({ kind: provider.kind, baseUrl: provider.baseUrl || '' });
@@ -88,6 +129,23 @@ function ProviderBlock({ provider, cap, onChanged }) {
             }
           >
             {busy === 'sync' ? 'Syncing…' : 'Fetch models'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={busy === 'eval-all' || !chatModels.length}
+            title="Run the deterministic sub-manager probes on every chat model of this provider."
+            onClick={() =>
+              act('eval-all', async () => {
+                const result = await company.runModelEvaluation({ providerId: provider.id });
+                if (result?.assignment?.changed) {
+                  return `Evaluated ${result.evaluated} model${result.evaluated === 1 ? '' : 's'}; ${result.assignment.changed} agent assignment${result.assignment.changed === 1 ? '' : 's'} updated`;
+                }
+                return `Evaluated ${result?.evaluated || 0} model${result?.evaluated === 1 ? '' : 's'}`;
+              })
+            }
+          >
+            {busy === 'eval-all' ? 'Evaluating…' : 'Re-evaluate'}
           </button>
         </span>
       }
@@ -409,6 +467,110 @@ function ProviderBlock({ provider, cap, onChanged }) {
         </p>
       )}
 
+      {/* Model quality — deterministic benchmarks run by the two sub-managers */}
+      <h3 style={{ fontSize: 13, margin: '14px 0 8px', letterSpacing: '-0.01em' }}>
+        Model quality ({evaluatedCount}/{chatModels.length} evaluated)
+      </h3>
+      <p className="soft" style={{ fontSize: 12, margin: '0 0 8px' }}>
+        The sub-managers run 3 short deterministic probes per chat model using this provider&apos;s own keys. Manual
+        re-evaluation also refreshes agent assignments and backups. 429/5xx responses enter a cooldown and retry later.
+      </p>
+      {chatModels.length ? (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Status</th>
+                <th>Score</th>
+                <th>Accuracy</th>
+                <th>Latency</th>
+                <th>Error rate</th>
+                <th>Probes</th>
+                <th>Last checked</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {chatModels.map((model) => {
+                const evaluation = model.evaluation;
+                return (
+                  <tr key={`eval-${model.id}`}>
+                    <td>
+                      <strong className="mono" style={{ fontSize: 12 }}>
+                        {model.modelId}
+                      </strong>
+                    </td>
+                    <td>
+                      <EvaluationStatus evaluation={evaluation} />
+                      {evaluation?.lastError ? (
+                        <small className="soft" style={{ display: 'block', marginTop: 3 }} title={evaluation.lastError}>
+                          {String(evaluation.lastError).slice(0, 90)}
+                        </small>
+                      ) : null}
+                    </td>
+                    <td>
+                      {evaluation ? (
+                        <>
+                          <strong>{Number(evaluation.score || 0).toFixed(1)}</strong>
+                          <small className="soft"> / 100</small>
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>{evaluation ? `${Math.round(Number(evaluation.accuracy || 0) * 100)}%` : '—'}</td>
+                    <td>{evaluation ? `${Math.round(Number(evaluation.avgLatencyMs || 0))}ms` : '—'}</td>
+                    <td>{evaluation ? `${Math.round(Number(evaluation.errorRate || 0) * 100)}%` : '—'}</td>
+                    <td>
+                      {evaluation?.probes?.length ? (
+                        <span title={(evaluation.probes || []).map((p) => `${p.label}: ${p.passed ? 'pass' : 'fail'}`).join('\n')}>
+                          {(evaluation.probes || []).map((probe) => (
+                            <Badge key={probe.id} tone={probe.passed ? 'good' : probe.error ? 'bad' : 'warn'}>
+                              {probe.id === 'reasoning' ? 'math' : probe.id === 'json_schema' ? 'json' : 'extract'}
+                            </Badge>
+                          ))}
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="soft">
+                      {evaluation?.lastCheckedAt ? relativeTime(evaluation.lastCheckedAt) : '—'}
+                      {evaluation?.nextRetryAt && evaluation.status !== 'ok' ? (
+                        <small style={{ display: 'block' }}>next {whenFuture(evaluation.nextRetryAt)}</small>
+                      ) : null}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn-quiet btn-sm"
+                        disabled={busy === `eval-${model.id}`}
+                        onClick={() =>
+                          act(`eval-${model.id}`, async () => {
+                            const result = await company.runModelEvaluation({
+                              providerId: provider.id,
+                              modelId: model.modelId,
+                            });
+                            return `Re-evaluated ${model.modelId}: ${result?.evaluated ? 'done' : 'skipped'}`;
+                          })
+                        }
+                      >
+                        {busy === `eval-${model.id}` ? 'Evaluating…' : 'Re-evaluate'}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="soft" style={{ fontSize: 12.5 }}>
+          No chat models registered yet. Image models are left untouched by quality evaluation.
+        </p>
+      )}
+
       <div className="inline-form" style={{ marginTop: 12 }}>
         <Field label="Model id">
           <input
@@ -532,13 +694,35 @@ function ProviderBlock({ provider, cap, onChanged }) {
 export default function ProvidersPage() {
   const providers = useApi(() => company.providers(), []);
   const capacity = useApi(() => company.capacity(), []);
+  const people = useApi(() => company.people(), []);
+  const assignments = useApi(() => company.modelAssignments('?limit=12'), []);
   const [draft, setDraft] = useState({ name: '', kind: 'openai', baseUrl: '', notes: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [leaderOpen, setLeaderOpen] = useState(false);
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [assignNotice, setAssignNotice] = useState(null);
+  const [assignError, setAssignError] = useState(null);
 
   const refresh = async () => {
-    await Promise.all([providers.reload(), capacity.reload()]);
+    await Promise.all([providers.reload(), capacity.reload(), people.reload(), assignments.reload()]);
+  };
+  const personName = (id) => (people.data || []).find((person) => person.id === id)?.name || id || '—';
+  const runAssignments = async () => {
+    setAssignBusy(true);
+    setAssignNotice(null);
+    setAssignError(null);
+    try {
+      const summary = await company.runModelAssignments({ reason: 'manual pass from providers page' });
+      setAssignNotice(
+        `Checked ${summary.candidates || 0} evaluated model${summary.candidates === 1 ? '' : 's'} — ${summary.changed || 0} changed, ${summary.kept || 0} kept, ${summary.pinned || 0} pinned, ${summary.blocked || 0} frozen.`,
+      );
+      await refresh();
+    } catch (err) {
+      setAssignError(err.message);
+    } finally {
+      setAssignBusy(false);
+    }
   };
   const capFor = (provider) => (capacity.data?.providers || []).find((p) => p.id === provider.id);
 
@@ -593,6 +777,59 @@ export default function ProvidersPage() {
             <span className="stat-note">selectable by agents and leaders</span>
           </div>
         </div>
+
+        <Card
+          title="Model assignment audit"
+          subtitle="Sub-managers rank evaluated chat models and match stronger models to harder work. Manual pins and freezes always win."
+          actions={
+            <button type="button" className="btn btn-ghost btn-sm" onClick={runAssignments} disabled={assignBusy}>
+              {assignBusy ? 'Running…' : 'Run assignment pass'}
+            </button>
+          }
+        >
+          <Notice>{assignNotice}</Notice>
+          <Notice tone="bad">{assignError}</Notice>
+          {assignments.data?.length ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>Agent</th>
+                    <th>Change</th>
+                    <th>Difficulty</th>
+                    <th>Score</th>
+                    <th>Kind</th>
+                    <th>Actor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assignments.data.map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="soft">{relativeTime(entry.createdAt)}</td>
+                      <td>{personName(entry.agentId)}</td>
+                      <td>
+                        <span className="mono" style={{ fontSize: 12 }}>
+                          {entry.fromModelId || '—'} → {entry.toModelId}
+                        </span>
+                      </td>
+                      <td>{entry.difficulty ? Number(entry.difficulty).toFixed(2) : '—'}</td>
+                      <td>{entry.score ? Number(entry.score).toFixed(1) : '—'}</td>
+                      <td>
+                        <Badge tone={entry.kind === 'manual' ? 'warn' : 'neutral'}>{entry.kind}</Badge>
+                      </td>
+                      <td className="soft">{entry.actor || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="soft" style={{ fontSize: 12.5, margin: 0 }}>
+              No model assignments recorded yet.
+            </p>
+          )}
+        </Card>
 
         <Card title="Add a provider" subtitle="Name it whatever the vendor is called.">
           <div className="form-grid">

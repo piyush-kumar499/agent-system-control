@@ -25,8 +25,15 @@ function defaultBaseUrl(kind) {
   return 'https://api.openai.com/v1';
 }
 
+const ROLE_LABELS = {
+  ceo: 'CEO',
+  manager: 'Manager',
+  submanager: 'Sub-manager',
+};
+
 function LeaderConfigForm({ role, config, onChanged }) {
-  const roleName = role === 'ceo' ? 'CEO' : 'Manager';
+  const roleName = ROLE_LABELS[role] || role;
+  const isSubmanager = role === 'submanager';
   const [draft, setDraft] = useState(EMPTY);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState(null);
@@ -117,8 +124,9 @@ function LeaderConfigForm({ role, config, onChanged }) {
       </div>
 
       <p className="soft" style={{ fontSize: 12.5, margin: '0 0 16px' }}>
-        This key is used only by the {roleName}. If it fails, the other leader&apos;s key is tried next. Regular
-        agents and teams never see or use it.
+        {isSubmanager
+          ? 'This shared key is used only by the two model-quality sub-managers for benchmarking and judging. If it fails, the Manager config is tried next, then the CEO config. Regular agents and teams never see or use it.'
+          : `This key is used only by the ${roleName}. If it fails, the other leader’s key is tried next (a sub-manager falls back to the Manager, then the CEO). Regular agents and teams never see or use it.`}
       </p>
 
       <div className="form-grid">
@@ -235,7 +243,7 @@ function LeaderConfigForm({ role, config, onChanged }) {
 
 export default function LeaderKeysModal({ open, onClose }) {
   const [tab, setTab] = useState('ceo');
-  const [data, setData] = useState({ ceo: null, manager: null });
+  const [data, setData] = useState({ ceo: null, manager: null, submanager: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -248,7 +256,11 @@ export default function LeaderKeysModal({ open, onClose }) {
       .leaderConfigs()
       .then((result) => {
         if (!alive) return;
-        setData({ ceo: result?.ceo || null, manager: result?.manager || null });
+        setData({
+          ceo: result?.ceo || null,
+          manager: result?.manager || null,
+          submanager: result?.submanager || null,
+        });
       })
       .catch((err) => {
         if (alive) setError(err?.message || String(err));
@@ -287,8 +299,8 @@ export default function LeaderKeysModal({ open, onClose }) {
           <div>
             <h2>Leader provider keys</h2>
             <p className="muted">
-              Dedicated provider, model and API key for the CEO and Manager only. If one fails, the other is tried
-              automatically.
+              Dedicated provider, model and API key for the CEO, Manager and the two shared Sub-managers. If one fails,
+              the next configured leader key is tried automatically.
             </p>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
@@ -297,7 +309,7 @@ export default function LeaderKeysModal({ open, onClose }) {
         </div>
 
         <div className="modal-tabs" role="tablist" aria-label="Leader">
-          {['ceo', 'manager'].map((role) => (
+          {['ceo', 'manager', 'submanager'].map((role) => (
             <button
               key={role}
               type="button"
@@ -306,7 +318,7 @@ export default function LeaderKeysModal({ open, onClose }) {
               className={tab === role ? 'active' : ''}
               onClick={() => setTab(role)}
             >
-              {role === 'ceo' ? 'CEO' : 'Manager'}
+              {ROLE_LABELS[role]}
               {data[role]?.keySet ? ' · configured' : ''}
             </button>
           ))}
