@@ -108,6 +108,18 @@ function LeaderConfigForm({ role, config, onChanged }) {
       return `${roleName} provider configuration removed`;
     });
 
+  const removeModel = (modelId) =>
+    act(`model-${modelId}`, async () => {
+      const saved = await company.deleteLeaderModel(role, modelId);
+      setDraft((current) => ({
+        ...current,
+        models: saved?.models || current.models.filter((model) => model.modelId !== modelId),
+        modelId: saved?.modelId || (current.modelId === modelId ? '' : current.modelId),
+      }));
+      onChanged(saved);
+      return `${modelId} removed`;
+    });
+
   const models = Array.isArray(draft.models) ? draft.models : [];
   const listId = `leader-models-${role}`;
 
@@ -217,6 +229,24 @@ function LeaderConfigForm({ role, config, onChanged }) {
               </option>
             ))}
           </select>
+          <div className="leader-model-list">
+            {models.map((model) => (
+              <span key={model.modelId} className="leader-model-chip">
+                <span className="mono" style={{ fontSize: 12 }}>
+                  {model.modelId}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-sm"
+                  disabled={busy === `model-${model.modelId}`}
+                  title={`Remove ${model.modelId} from this list`}
+                  onClick={() => removeModel(model.modelId)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
         </Field>
       ) : null}
 

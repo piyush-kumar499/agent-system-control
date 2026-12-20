@@ -870,6 +870,25 @@ td strong { font-weight: 600; }
 }
 .leader-config-modal .notice { color: #047857; }
 .leader-config-modal .notice--bad { color: var(--ui-red); }
+.leader-model-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  max-height: 140px;
+  overflow: auto;
+}
+.leader-model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 9px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-card);
+  color: var(--ui-ink-2);
+}
+.leader-model-chip .btn { padding: 1px 8px; line-height: 1.2; }
 .notice { color: var(--good); font-size: 13px; }
 .dry-run { max-height: 280px; overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 11px; color: var(--muted); }
 .office-2d { height: 100%; overflow: auto; display: grid; place-items: center; }

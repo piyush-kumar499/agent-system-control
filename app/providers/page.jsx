@@ -71,6 +71,7 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const chatModels = (provider.models || []).filter(isChatModel);
   const evaluatedCount = chatModels.filter((model) => model.evaluation).length;
 
@@ -85,6 +86,10 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
   useEffect(() => {
     setKeyLimits(Object.fromEntries(provider.keys.map((key) => [key.id, String(key.dailyTokenLimit || 0)])));
   }, [provider.keys]);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [provider.id]);
 
   const capKey = (keyId) => (cap?.keys || []).find((key) => key.id === keyId);
   const capUsed = cap ? cap.used : 0;
@@ -177,6 +182,51 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
           >
             {busy === 'eval-all' ? 'Evaluating…' : 'Re-evaluate'}
           </button>
+          {confirmDelete ? (
+            <>
+              <span className="soft" style={{ fontSize: 12 }}>
+                Delete provider, keys and models?
+              </span>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={busy === 'delete'}
+                onClick={async () => {
+                  setBusy('delete');
+                  setMessage(null);
+                  setError(null);
+                  try {
+                    await company.deleteProvider(provider.id);
+                    await onChanged();
+                  } catch (err) {
+                    setError(err.message);
+                    setBusy('');
+                    setConfirmDelete(false);
+                  }
+                }}
+              >
+                {busy === 'delete' ? 'Deleting…' : 'Yes, delete'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy === 'delete'}
+                onClick={() => setConfirmDelete(false)}
+              >
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-quiet btn-sm"
+              disabled={busy === 'delete'}
+              title="Delete this provider with its keys and models"
+              onClick={() => setConfirmDelete(true)}
+            >
+              Remove
+            </button>
+          )}
         </span>
       }
     >
