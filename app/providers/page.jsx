@@ -21,12 +21,22 @@ function tokens(value) {
 
 function ProviderBlock({ provider, cap, onChanged }) {
   const [keyDraft, setKeyDraft] = useState({ label: '', key: '', dailyTokenLimit: '' });
-  const [modelDraft, setModelDraft] = useState({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '' });
+  const [modelDraft, setModelDraft] = useState({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '', modalities: 'text' });
+  const [providerDraft, setProviderDraft] = useState({ kind: provider.kind, baseUrl: provider.baseUrl || '' });
+  const [testDraft, setTestDraft] = useState({ modelId: '', prompt: '' });
+  const [testResult, setTestResult] = useState(null);
   const [dailyLimit, setDailyLimit] = useState(String(provider.dailyTokenLimit || 0));
   const [keyLimits, setKeyLimits] = useState({});
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
+  const imageModels = (provider.models || []).filter((model) =>
+    String(model.modalities || '').toLowerCase().split(',').map((v) => v.trim()).includes('image'),
+  );
+
+  useEffect(() => {
+    setProviderDraft({ kind: provider.kind, baseUrl: provider.baseUrl || '' });
+  }, [provider.kind, provider.baseUrl]);
 
   useEffect(() => {
     setDailyLimit(String(provider.dailyTokenLimit || 0));
@@ -81,6 +91,59 @@ function ProviderBlock({ provider, cap, onChanged }) {
         </span>
       }
     >
+      {/* Connection: kind + base URL (editable) */}
+      <div className="inline-form" style={{ marginBottom: 14 }}>
+        <Field label="Kind" hint="OpenAI-compatible or Google Gemini image models are supported.">
+          <select
+            value={providerDraft.kind}
+            onChange={(e) => setProviderDraft({ ...providerDraft, kind: e.target.value })}
+          >
+            {KINDS.map((kind) => (
+              <option key={kind.value} value={kind.value}>
+                {kind.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          label="Base URL"
+          hint={
+            providerDraft.kind === 'gemini'
+              ? 'Default: https://generativelanguage.googleapis.com/v1beta'
+              : 'OpenAI-compatible root ending at /v1 (or your image endpoint root).'
+          }
+        >
+          <input
+            value={providerDraft.baseUrl}
+            onChange={(e) => setProviderDraft({ ...providerDraft, baseUrl: e.target.value })}
+            placeholder={
+              providerDraft.kind === 'gemini'
+                ? 'https://generativelanguage.googleapis.com/v1beta'
+                : 'https://api.openai.com/v1'
+            }
+          />
+        </Field>
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={
+            busy === 'connection' ||
+            (providerDraft.kind === provider.kind && String(providerDraft.baseUrl || '') === String(provider.baseUrl || ''))
+          }
+          onClick={() =>
+            act('connection', async () => {
+              await company.updateProvider(provider.id, {
+                kind: providerDraft.kind,
+                baseUrl: providerDraft.baseUrl.trim(),
+              });
+              return 'Connection saved';
+            })
+          }
+        >
+          {busy === 'connection' ? 'Saving…' : 'Save connection'}
+        </button>
+      </div>
+
       {/* Daily token budget */}
       <div className="token-limit-row">
         <Field
@@ -293,6 +356,7 @@ function ProviderBlock({ provider, cap, onChanged }) {
             <thead>
               <tr>
                 <th>Model</th>
+                <th>Modality</th>
                 <th>Input / 1M</th>
                 <th>Output / 1M</th>
                 <th>Source</th>
@@ -306,6 +370,18 @@ function ProviderBlock({ provider, cap, onChanged }) {
                     <strong className="mono" style={{ fontSize: 12 }}>
                       {model.modelId}
                     </strong>
+                  </td>
+                  <td>
+                    {String(model.modalities || '')
+                      .toLowerCase()
+                      .split(',')
+                      .map((v) => v.trim())
+                      .filter(Boolean)
+                      .map((modality) => (
+                        <Badge key={modality} tone={modality === 'image' ? 'good' : 'neutral'}>
+                          {modality}
+                        </Badge>
+                      ))}
                   </td>
                   <td>{model.inputUsdPerMtok != null ? money(model.inputUsdPerMtok, 3) : '—'}</td>
                   <td>{model.outputUsdPerMtok != null ? money(model.outputUsdPerMtok, 3) : '—'}</td>
@@ -354,6 +430,16 @@ function ProviderBlock({ provider, cap, onChanged }) {
             placeholder="0.60"
           />
         </Field>
+        <Field label="Modality" hint="Mark image models so the Image Generation Team can use them.">
+          <select
+            value={modelDraft.modalities}
+            onChange={(e) => setModelDraft({ ...modelDraft, modalities: e.target.value })}
+          >
+            <option value="text">Text / chat</option>
+            <option value="image">Image generation</option>
+            <option value="text,image">Text + image</option>
+          </select>
+        </Field>
         <button
           type="button"
           className="btn btn-sm"
@@ -361,7 +447,7 @@ function ProviderBlock({ provider, cap, onChanged }) {
           onClick={() =>
             act('model', async () => {
               await company.createModel({ providerId: provider.id, ...modelDraft });
-              setModelDraft({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '' });
+              setModelDraft({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '', modalities: 'text' });
               return 'Model added';
             })
           }
@@ -369,6 +455,72 @@ function ProviderBlock({ provider, cap, onChanged }) {
           {busy === 'model' ? 'Adding…' : 'Add model'}
         </button>
       </div>
+
+      {/* Image generation test — uses active key, never displays it */}
+      {['openai', 'gemini'].includes(provider.kind) ? (
+        <div style={{ marginTop: 16 }}>
+          <h3 style={{ fontSize: 13, margin: '0 0 8px', letterSpacing: '-0.01em' }}>Test image generation</h3>
+          {imageModels.length ? (
+            <div className="inline-form">
+              <Field label="Image model">
+                <select
+                  value={testDraft.modelId || imageModels[0].modelId}
+                  onChange={(e) => setTestDraft({ ...testDraft, modelId: e.target.value })}
+                >
+                  {imageModels.map((model) => (
+                    <option key={model.id} value={model.modelId}>
+                      {model.modelId}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Prompt (optional)">
+                <input
+                  value={testDraft.prompt}
+                  onChange={(e) => setTestDraft({ ...testDraft, prompt: e.target.value })}
+                  placeholder="A bright modern study desk, editorial illustration"
+                />
+              </Field>
+              <button
+                type="button"
+                className="btn btn-quiet btn-sm"
+                disabled={busy === 'test'}
+                onClick={() =>
+                  act('test', async () => {
+                    setTestResult(null);
+                    const result = await company.testImage({
+                      providerId: provider.id,
+                      modelId: testDraft.modelId || imageModels[0].modelId,
+                      prompt: testDraft.prompt,
+                    });
+                    setTestResult(result);
+                    return `Test image generated (${result.width || '?'}×${result.height || '?'}, ${result.elapsedMs}ms)`;
+                  })
+                }
+              >
+                {busy === 'test' ? 'Generating…' : 'Test image generation'}
+              </button>
+            </div>
+          ) : (
+            <p className="soft" style={{ fontSize: 12.5 }}>
+              Add a model with the <strong>image</strong> modality above to enable image generation and testing.
+            </p>
+          )}
+          {testResult?.url ? (
+            <div style={{ marginTop: 10, maxWidth: 340 }}>
+              <img
+                src={testResult.url}
+                alt="Image generation provider test"
+                style={{ width: '100%', borderRadius: 10, display: 'block' }}
+              />
+              <p className="soft" style={{ fontSize: 12, marginTop: 6 }}>
+                {testResult.provider} · {testResult.modelId} · {testResult.width || '?'}×{testResult.height || '?'} ·{' '}
+                {testResult.elapsedMs}ms
+              </p>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <Notice tone="ok">{message}</Notice>
       <Notice tone="bad">{error}</Notice>

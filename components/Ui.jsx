@@ -73,6 +73,9 @@ const STATUS_TONE = {
   rejected: 'bad',
   error: 'bad',
   disabled: 'bad',
+  generated: 'good',
+  fallback: 'warn',
+  processing: 'neutral',
 };
 
 export function StatusBadge({ status }) {
@@ -91,6 +94,9 @@ function label(value) {
     review: 'In review',
     revise: 'Needs revision',
     pending: 'Pending',
+    processing: 'Processing',
+    generated: 'Generated',
+    fallback: 'Fallback used',
     pending_approval: 'Pending approval',
     pending_manager: 'Pending manager',
     held: 'Held by SEO gate',

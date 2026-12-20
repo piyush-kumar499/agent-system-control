@@ -23,6 +23,7 @@ const GROUPS = [
       { href: '/talk/manager', label: 'Talk · Manager', icon: 'chat' },
       { href: '/teams', label: 'Teams', icon: 'layers' },
       { href: '/research', label: 'Research', icon: 'pulse' },
+      { href: '/images', label: 'Images', icon: 'image' },
       { href: '/editorial', label: 'Editorial', icon: 'check' },
       { href: '/office', label: 'Office', icon: 'building' },
     ],
@@ -58,6 +59,7 @@ const ICONS = {
   key: 'M15 4a4 4 0 1 1-3.2 6.4L4 18v2h3v-2h2v-2h2l1.6-1.6A4 4 0 0 1 15 4z',
   chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
   sliders: 'M4 7h10M18 7h2M4 17h4M12 17h8M15 4v6M9 14v6',
+  image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M8.5 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
 };
 
 function Icon({ name }) {
