@@ -52,7 +52,7 @@ export default function ActivityPage() {
         }
       >
         <div className="tabs">
-          {['all', 'assigned', 'review', 'revise', 'published', 'failed'].map((value) => (
+          {['all', 'assigned', 'waiting', 'review', 'revise', 'published', 'failed'].map((value) => (
             <button
               key={value}
               type="button"
