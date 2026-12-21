@@ -43,11 +43,13 @@ export default function AddProviderModal({ open, onClose, onCreated }) {
 
   if (!open) return null;
 
-  const submit = async () => {
+  const submit = async (event) => {
+    event?.preventDefault?.();
+    if (!draft.name.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const provider = await company.createProvider(draft);
+      const provider = await company.createProvider({ ...draft, name: draft.name.trim() });
       await onCreated?.(provider);
       onClose?.();
     } catch (err) {
@@ -59,35 +61,36 @@ export default function AddProviderModal({ open, onClose, onCreated }) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal"
+      <form
+        className="modal leader-config-modal prov-modal"
         role="dialog"
         aria-modal="true"
         aria-label="Add provider"
+        onSubmit={submit}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-head">
+        <div className="modal-head prov-modal-head">
           <div>
             <h2>Add provider</h2>
-            <p className="muted">
-              Name it whatever the vendor is called. Keys, limits and models are added on the card afterwards.
-            </p>
+            <p>Create the provider first; keys, limits and models are added on its card afterwards.</p>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-            Close
+          <button type="button" className="prov-modal-close" onClick={onClose} aria-label="Close">
+            ×
           </button>
         </div>
 
-        <div className="modal-body">
-          <div className="form-grid">
-            <Field label="Name">
-              <input
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                placeholder="OpenRouter, Groq, DeepSeek, tokenrouter…"
-                autoFocus
-              />
-            </Field>
+        <div className="modal-body prov-modal-body">
+          <Field label="Name">
+            <input
+              value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              placeholder="OpenRouter, Groq, DeepSeek…"
+              autoFocus
+              autoComplete="off"
+            />
+          </Field>
+
+          <div className="prov-form-grid">
             <Field label="Type">
               <select
                 value={draft.kind}
@@ -103,52 +106,47 @@ export default function AddProviderModal({ open, onClose, onCreated }) {
                 ))}
               </select>
             </Field>
+
+            <Field
+              label="Base URL"
+              hint={
+                draft.kind === 'mock'
+                  ? 'Not needed for the built-in simulator.'
+                  : draft.kind === 'openai'
+                    ? 'Root ending at /v1.'
+                    : 'Keep the default unless the vendor documents another root.'
+              }
+            >
+              <input
+                value={draft.baseUrl}
+                onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
+                placeholder={defaultBaseUrl(draft.kind)}
+                disabled={draft.kind === 'mock'}
+                autoComplete="off"
+              />
+            </Field>
           </div>
 
-          <Field
-            label="Base URL"
-            hint={
-              draft.kind === 'mock'
-                ? 'The built-in simulator needs no base URL.'
-                : draft.kind === 'openai'
-                  ? 'OpenAI-compatible root ending at /v1.'
-                  : 'Leave the default unless the vendor documents a different root.'
-            }
-          >
-            <input
-              value={draft.baseUrl}
-              onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
-              placeholder={defaultBaseUrl(draft.kind)}
-              disabled={draft.kind === 'mock'}
-              autoComplete="off"
-            />
-          </Field>
-
-          <Field label="Notes (optional)">
+          <Field label="Notes" hint="Optional — useful for who pays or what it is used for.">
             <input
               value={draft.notes}
               onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-              placeholder="Who pays, what it is for…"
+              placeholder="e.g. free tier for chat agents"
             />
           </Field>
 
           <Notice tone="bad">{error}</Notice>
 
-          <div className="row-actions" style={{ marginTop: 6 }}>
-            <button
-              type="button"
-              className="btn"
-              onClick={submit}
-              disabled={!draft.name.trim() || busy}
-            >
-              {busy ? 'Adding…' : 'Add provider'}
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+          <div className="prov-modal-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} disabled={busy}>
               Cancel
+            </button>
+            <button type="submit" className="btn btn-sm" disabled={!draft.name.trim() || busy}>
+              {busy ? 'Adding…' : 'Add provider'}
             </button>
           </div>
         </div>
-      </div>
+      </form>
     </div>
   );
 }

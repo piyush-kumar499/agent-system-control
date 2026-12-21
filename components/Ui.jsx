@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 
 /* ── Layout primitives ─────────────────────────────────────────────────── */
 
-export function Page({ eyebrow, title, subtitle, actions, children }) {
+export function Page({ eyebrow, title, subtitle, actions, className = '', children }) {
   return (
-    <section className="page">
+    <section className={`page ${className}`.trim()}>
       <header className="page-head">
         <div>
           {eyebrow ? <span className="eyebrow">{eyebrow}</span> : null}

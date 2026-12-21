@@ -38,11 +38,13 @@ export default function AddImageProviderModal({ open, onClose, onCreated }) {
 
   const cloudflare = draft.kind === 'cloudflare';
 
-  const submit = async () => {
+  const submit = async (event) => {
+    event?.preventDefault?.();
+    if (!draft.name.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const provider = await company.createImageProvider(draft);
+      const provider = await company.createImageProvider({ ...draft, name: draft.name.trim() });
       await onCreated?.(provider);
       onClose?.();
     } catch (err) {
@@ -54,33 +56,36 @@ export default function AddImageProviderModal({ open, onClose, onCreated }) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal"
+      <form
+        className="modal leader-config-modal prov-modal"
         role="dialog"
         aria-modal="true"
         aria-label="Add image provider"
+        onSubmit={submit}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-head">
+        <div className="modal-head prov-modal-head">
           <div>
             <h2>Add image provider</h2>
-            <p className="muted">Image keys are kept separate from chat providers.</p>
+            <p>Image keys and models stay separate from chat providers.</p>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-            Close
+          <button type="button" className="prov-modal-close" onClick={onClose} aria-label="Close">
+            ×
           </button>
         </div>
 
-        <div className="modal-body">
-          <div className="form-grid">
-            <Field label="Name">
-              <input
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                placeholder="Cloudflare Workers AI, OpenAI Images…"
-                autoFocus
-              />
-            </Field>
+        <div className="modal-body prov-modal-body">
+          <Field label="Name">
+            <input
+              value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              placeholder="Cloudflare Workers AI, OpenAI Images…"
+              autoFocus
+              autoComplete="off"
+            />
+          </Field>
+
+          <div className="prov-form-grid">
             <Field label="Type">
               <select
                 value={draft.kind}
@@ -96,56 +101,62 @@ export default function AddImageProviderModal({ open, onClose, onCreated }) {
                 ))}
               </select>
             </Field>
+
+            {cloudflare ? (
+              <Field label="Account ID" hint="Needed for Cloudflare account endpoints.">
+                <input
+                  value={draft.accountId}
+                  onChange={(e) => setDraft({ ...draft, accountId: e.target.value })}
+                  placeholder="Cloudflare account id"
+                  autoComplete="off"
+                />
+              </Field>
+            ) : (
+              <Field
+                label="Base URL"
+                hint={draft.kind === 'gemini' ? 'Default Google Gemini root.' : 'OpenAI-compatible root ending at /v1.'}
+              >
+                <input
+                  value={draft.baseUrl}
+                  onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
+                  placeholder={defaultBaseUrl(draft.kind)}
+                  autoComplete="off"
+                />
+              </Field>
+            )}
           </div>
 
           {cloudflare ? (
-            <Field label="Account ID" hint="Optional if you set an account-specific base URL below.">
+            <Field label="Base URL override" hint="Optional — default is https://api.cloudflare.com/client/v4.">
               <input
-                value={draft.accountId}
-                onChange={(e) => setDraft({ ...draft, accountId: e.target.value })}
-                placeholder="Cloudflare account id"
+                value={draft.baseUrl}
+                onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
+                placeholder="https://api.cloudflare.com/client/v4"
+                autoComplete="off"
               />
             </Field>
           ) : null}
 
-          <Field
-            label={cloudflare ? 'Base URL override (optional)' : 'Base URL'}
-            hint={
-              cloudflare
-                ? 'Default: https://api.cloudflare.com/client/v4'
-                : draft.kind === 'gemini'
-                  ? 'Default: https://generativelanguage.googleapis.com/v1beta'
-                  : 'OpenAI-compatible root ending at /v1.'
-            }
-          >
-            <input
-              value={draft.baseUrl}
-              onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
-              placeholder={cloudflare ? 'https://api.cloudflare.com/client/v4' : defaultBaseUrl(draft.kind)}
-              autoComplete="off"
-            />
-          </Field>
-
-          <Field label="Notes (optional)">
+          <Field label="Notes" hint="Optional — useful for limits or what it is used for.">
             <input
               value={draft.notes}
               onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-              placeholder="Free tier limits, what it is for…"
+              placeholder="e.g. Cloudflare free tier"
             />
           </Field>
 
           <Notice tone="bad">{error}</Notice>
 
-          <div className="row-actions" style={{ marginTop: 6 }}>
-            <button type="button" className="btn" onClick={submit} disabled={!draft.name.trim() || busy}>
-              {busy ? 'Adding…' : 'Add image provider'}
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+          <div className="prov-modal-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} disabled={busy}>
               Cancel
+            </button>
+            <button type="submit" className="btn btn-sm" disabled={!draft.name.trim() || busy}>
+              {busy ? 'Adding…' : 'Add image provider'}
             </button>
           </div>
         </div>
-      </div>
+      </form>
     </div>
   );
 }

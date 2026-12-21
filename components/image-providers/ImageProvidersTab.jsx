@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Card, Notice, State, useApi } from '@/components/Ui';
+import { Notice, State, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 import AddImageProviderModal from './AddImageProviderModal';
 import ImageProviderCard from './ImageProviderCard';
@@ -39,47 +39,49 @@ export default function ImageProvidersTab({ onTest }) {
 
   return (
     <>
-      <div className="grid grid-3" style={{ marginBottom: 18 }}>
-        <div className="card stat-card">
-          <span className="stat-label">Image providers</span>
-          <strong className="stat">{(providers.data || []).length}</strong>
+      <div className="prov-stats">
+        <div className="prov-stat">
+          <span className="prov-stat-label">Image providers</span>
+          <strong className="prov-stat-value">{(providers.data || []).length}</strong>
+          <span className="prov-stat-note">ordered fallback chain</span>
         </div>
-        <div className="card stat-card">
-          <span className="stat-label">Image keys</span>
-          <strong className="stat">{totalKeys}</strong>
-          <span className="stat-note">separate from chat keys</span>
+        <div className="prov-stat">
+          <span className="prov-stat-label">Image keys</span>
+          <strong className="prov-stat-value">{totalKeys}</strong>
+          <span className="prov-stat-note">separate from chat keys</span>
         </div>
-        <div className="card stat-card">
-          <span className="stat-label">Image models</span>
-          <strong className="stat">{totalModels}</strong>
-          <span className="stat-note">free by default · paid per provider</span>
+        <div className="prov-stat">
+          <span className="prov-stat-label">Image models</span>
+          <strong className="prov-stat-value">{totalModels}</strong>
+          <span className="prov-stat-note">free by default · paid per provider</span>
         </div>
       </div>
 
-      <Card
-        title="Fallback order"
-        subtitle="Image requests try providers top to bottom, then each provider's models, then that model's keys. A failed key cools down and is skipped."
-        actions={
-          <span className="row-actions">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => onTest({ saved: true, kind: 'openai', baseUrl: '' })}
-            >
-              Test saved chain
-            </button>
-            <button type="button" className="btn btn-sm" onClick={() => setAddOpen(true)}>
-              + Add image provider
-            </button>
-          </span>
-        }
-      >
-        <Notice>
-          Providers, models and keys are used in the order you added them. Use ↑ / ↓ to reorder providers.
-          <strong> Fetch models</strong> lists what a provider serves — nothing is stored until you click a model.
-        </Notice>
-        <Notice tone="bad">{error}</Notice>
-      </Card>
+      <div className="prov-toolbar">
+        <div className="prov-toolbar-copy">
+          <h2>Fallback order</h2>
+          <p>
+            Requests try providers top to bottom, then each provider&apos;s models, then that model&apos;s keys. A
+            failed key cools down and is skipped. Use ↑ / ↓ to reorder. <strong>Fetch models</strong> only lists what a
+            provider serves — nothing is stored until you click a model.
+          </p>
+        </div>
+        <div className="prov-toolbar-actions">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => onTest({ saved: true, kind: 'openai', baseUrl: '' })}
+            title="Test the saved image provider chain"
+          >
+            Test saved chain
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setAddOpen(true)}>
+            + Add image provider
+          </button>
+        </div>
+      </div>
+
+      <Notice tone="bad">{error}</Notice>
 
       <State loading={providers.loading} error={providers.error} onRetry={providers.reload}>
         {providers.data?.length ? (
