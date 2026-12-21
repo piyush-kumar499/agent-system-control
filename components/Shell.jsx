@@ -27,6 +27,7 @@ const NAV_ITEMS = [
     label: 'Talk',
     icon: 'chat',
     items: [
+      { href: '/comms', label: 'Company comms', icon: 'chat' },
       { href: '/talk/ceo', label: 'Talk to CEO', icon: 'chat' },
       { href: '/talk/manager', label: 'Talk to Manager', icon: 'chat' },
       { href: '/inbox', label: 'Owner inbox', icon: 'mail' },
@@ -38,6 +39,7 @@ const NAV_ITEMS = [
     icon: 'layers',
     items: [
       { href: '/agents', label: 'Agents', icon: 'user' },
+      { href: '/work', label: 'Live work', icon: 'pulse' },
       { href: '/teams', label: 'Teams', icon: 'layers' },
       { href: '/activity', label: 'Activity', icon: 'pulse' },
       { href: '/office', label: 'Office', icon: 'building' },

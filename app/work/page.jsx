@@ -1,5 +1,258 @@
-import { redirect } from 'next/navigation';
+'use client';
 
-export default function WorkRedirect() {
-  redirect('/activity');
+import { useEffect, useState } from 'react';
+import Shell from '@/components/Shell';
+import { Badge, Card, Notice, Page, Stat, State, relativeTime, useApi } from '@/components/Ui';
+import { company } from '@/lib/api';
+
+/*
+ * Live work.
+ *
+ * What every agent is doing right now, how long it has been in that step,
+ * whether the worker or company loop has let it slip past a sane window, and
+ * a per-row instruction box that dispatches an instruction task to the agent
+ * (same pattern as blog-ops). Polls while the tab is visible.
+ */
+
+const STATE_LABEL = {
+  working: 'Working',
+  waiting: 'Waiting on image',
+  review: 'In review',
+  queued: 'Queued',
+  idle: 'Idle',
+  paused: 'Paused',
+};
+
+const STATE_TONE = {
+  working: 'good',
+  waiting: 'warn',
+  review: 'warn',
+  queued: 'neutral',
+  idle: 'neutral',
+  paused: 'bad',
+};
+
+function formatAge(ms) {
+  if (ms === null || ms === undefined) return 'unknown';
+  if (ms < 60_000) return Math.max(1, Math.round(ms / 1000)) + 's';
+  if (ms < 3_600_000) return Math.round(ms / 60_000) + 'm';
+  if (ms < 86_400_000) return Math.round(ms / 3_600_000) + 'h';
+  return Math.round(ms / 86_400_000) + 'd';
+}
+
+function thresholdFor(agent, thresholds) {
+  if (!thresholds || !agent?.current) return null;
+  if (agent.current.kind === 'work') {
+    if (agent.state === 'queued') return thresholds.queueStuckMs;
+    return thresholds.workStuckMs;
+  }
+  if (agent.current.status === 'waiting') return thresholds.waitingStuckMs;
+  if (agent.current.status === 'review') return thresholds.reviewStuckMs;
+  return thresholds.assignedStuckMs;
+}
+
+export default function WorkPage() {
+  const live = useApi(() => company.liveWork(), []);
+  const [drafts, setDrafts] = useState({});
+  const [busyId, setBusyId] = useState('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
+  const reload = live.reload;
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!document.hidden) reload();
+    }, 8_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const data = live.data;
+  const agents = data?.agents || [];
+  const summary = data?.summary || {};
+  const thresholds = data?.thresholds || null;
+
+  const send = async (event, agent) => {
+    event.preventDefault();
+    const text = String(drafts[agent.id] || '').trim();
+    if (!text) return;
+    setBusyId(agent.id);
+    setError('');
+    setNotice('');
+    try {
+      const result = await company.instructWork({ agentId: agent.id, body: text });
+      const taskId = result?.taskIds?.[0];
+      setNotice(
+        'Instruction queued for ' + agent.name + (taskId ? ' (task ' + String(taskId).slice(0, 8) + ').' : '.'),
+      );
+      setDrafts((current) => ({ ...current, [agent.id]: '' }));
+      await live.reload();
+    } catch (err) {
+      setError(err?.message || 'Could not dispatch the instruction.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  return (
+    <Shell pathname="/work">
+      <Page
+        eyebrow="Team"
+        title="Live work"
+        subtitle="What every agent is doing right now, how long the step has taken, stuck detection, and a direct instruction box on each row."
+        actions={
+          <>
+            {data ? <span className="soft health-checked">Checked {relativeTime(data.checkedAt)} · auto-refresh 8s</span> : null}
+            <button type="button" className="btn btn-quiet" onClick={() => live.reload()} disabled={live.loading}>
+              Refresh
+            </button>
+          </>
+        }
+      >
+        {notice ? <Notice tone="ok">{notice}</Notice> : null}
+        {error ? <Notice tone="bad">{error}</Notice> : null}
+
+        <State loading={live.loading} error={live.error} onRetry={() => live.reload()}>
+          {data ? (
+            <>
+              {Number(summary.stuck || 0) > 0 ? (
+                <Notice tone="bad">
+                  {summary.stuck} agent{summary.stuck === 1 ? ' has' : 's have'} work sitting past the expected window. Check the row{summary.stuck === 1 ? '' : 's'} marked
+                  Stuck below, or send an instruction to unblock it.
+                </Notice>
+              ) : null}
+
+              <div className="grid grid-4 ops-stats">
+                <Stat
+                  label="Active now"
+                  value={String(Number(summary.working || 0) + Number(summary.queued || 0))}
+                  note={Number(summary.queued || 0) + ' queued · ' + Number(summary.working || 0) + ' running'}
+                  tone={Number(summary.working || 0) > 0 ? 'good' : undefined}
+                />
+                <Stat
+                  label="Waiting & review"
+                  value={String(Number(summary.waiting || 0) + Number(summary.review || 0))}
+                  note={Number(summary.waiting || 0) + ' waiting on image · ' + Number(summary.review || 0) + ' in review'}
+                />
+                <Stat
+                  label="Stuck"
+                  value={String(Number(summary.stuck || 0))}
+                  note="Past the expected step window"
+                  tone={Number(summary.stuck || 0) > 0 ? 'bad' : 'good'}
+                />
+                <Stat
+                  label="Idle & paused"
+                  value={String(Number(summary.idle || 0) + Number(summary.paused || 0))}
+                  note={Number(summary.paused || 0) + ' paused · ' + Number(summary.total || 0) + ' agents total'}
+                />
+              </div>
+
+              <Card
+                title="Agents right now"
+                subtitle="Stuck rows float to the top. The bar shows how much of the step's expected window has been used; an instruction mentions the agent's @username automatically."
+              >
+                {agents.length ? (
+                  <div className="work-list">
+                    {agents.map((agent) => {
+                      const threshold = thresholdFor(agent, thresholds);
+                      const age = Number(agent.current?.ageMs);
+                      const pct = threshold && Number.isFinite(age) ? age / threshold : 0;
+                      const barClass =
+                        'work-progress-fill' + (pct >= 1 ? ' is-stuck' : pct >= 0.8 ? ' is-warn' : '');
+                      const draft = drafts[agent.id] || '';
+                      return (
+                        <div className={'work-row' + (agent.stuck ? ' is-stuck' : '')} key={agent.id}>
+                          <div className="work-row-head">
+                            <div className="work-who">
+                              <strong>{agent.name}</strong>
+                              {agent.username ? <span className="work-handle">@{agent.username}</span> : null}
+                              <Badge tone="neutral">{agent.title || agent.role}</Badge>
+                              {agent.status && agent.status !== 'active' ? <Badge tone="bad">{agent.status}</Badge> : null}
+                            </div>
+                            <div className="work-row-badges">
+                              {agent.unreadNotifications ? (
+                                <Badge tone="warn">{agent.unreadNotifications} unread</Badge>
+                              ) : null}
+                              {agent.queued ? <Badge tone="neutral">{agent.queued} queued</Badge> : null}
+                              <Badge tone={STATE_TONE[agent.state] || 'neutral'}>
+                                {STATE_LABEL[agent.state] || agent.state}
+                              </Badge>
+                              {agent.stuck ? <Badge tone="bad">Stuck</Badge> : null}
+                            </div>
+                          </div>
+
+                          <div className="work-current">
+                            {agent.current ? (
+                              <>
+                                <div className="work-now">
+                                  <span className="work-kind">
+                                    {agent.current.kind === 'work' ? 'Agent work' : 'Task'} · {agent.current.type}
+                                  </span>
+                                  <strong>{agent.current.title}</strong>
+                                  {agent.current.status ? <Badge tone="neutral">{agent.current.status}</Badge> : null}
+                                </div>
+                                {agent.current.detail ? <p className="work-detail">{agent.current.detail}</p> : null}
+                                {threshold ? (
+                                  <div className="work-progress" title="Time used in this step vs expected window">
+                                    <div className={barClass} style={{ width: Math.min(100, Math.round(pct * 100)) + '%' }} />
+                                  </div>
+                                ) : null}
+                                <div className="work-meta">
+                                  <span>In this step {formatAge(agent.current.ageMs)}</span>
+                                  <span>Since {relativeTime(agent.current.since)}</span>
+                                  {threshold ? <span>Window {formatAge(threshold)}</span> : null}
+                                  {agent.lastActivityAt ? (
+                                    <span>Last activity {relativeTime(agent.lastActivityAt)}</span>
+                                  ) : null}
+                                </div>
+                              </>
+                            ) : (
+                              <div className="work-idle">
+                                {agent.status === 'active'
+                                  ? 'Idle — no active work or assigned task.'
+                                  : 'Agent is ' + agent.status + '.'}
+                                {agent.lastActivityAt
+                                  ? ' Last activity ' +
+                                    relativeTime(agent.lastActivityAt) +
+                                    (agent.lastActivityMessage ? ': ' + agent.lastActivityMessage : '')
+                                  : ''}
+                              </div>
+                            )}
+                          </div>
+
+                          {agent.stuck ? <div className="work-stuck">Stuck: {agent.stuck.reason}</div> : null}
+
+                          <form className="work-instruct" onSubmit={(event) => send(event, agent)}>
+                            <input
+                              type="text"
+                              value={draft}
+                              maxLength={4000}
+                              onChange={(event) =>
+                                setDrafts((current) => ({ ...current, [agent.id]: event.target.value }))
+                              }
+                              placeholder={'Dispatch an instruction to ' + agent.name + '…'}
+                              aria-label={'Instruction for ' + agent.name}
+                            />
+                            <button
+                              type="submit"
+                              className="btn btn-sm"
+                              disabled={busyId === agent.id || !draft.trim()}
+                            >
+                              {busyId === agent.id ? 'Sending…' : 'Instruct'}
+                            </button>
+                          </form>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="empty">No agents yet. Hire an agent from the Agents page.</div>
+                )}
+              </Card>
+            </>
+          ) : null}
+        </State>
+      </Page>
+    </Shell>
+  );
 }
