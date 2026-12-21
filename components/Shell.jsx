@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { clearToken, getToken } from '@/lib/api';
+import { clearToken, company, getToken } from '@/lib/api';
 
 /*
  * Navigation is deliberately plain <a href>.
@@ -60,6 +60,7 @@ const NAV_ITEMS = [
     items: [
       { href: '/providers', label: 'Providers & models', icon: 'key' },
       { href: '/settings', label: 'Settings', icon: 'sliders' },
+      { href: '/audit', label: 'Audit & sessions', icon: 'shield' },
     ],
   },
 ];
@@ -79,6 +80,7 @@ const ICONS = {
   sliders: 'M4 7h10M18 7h2M4 17h4M12 17h8M15 4v6M9 14v6',
   image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M8.5 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2',
+  shield: 'M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4',
 };
 
 function Icon({ name, size = 17, className }) {
@@ -249,8 +251,12 @@ export default function Shell({ children, pathname: givenPath }) {
   };
 
   const signOut = () => {
-    clearToken();
-    window.location.replace('/login');
+    // Revoke the server-side session before dropping the local token, so the
+    // token cannot be replayed from anywhere after sign-out.
+    company.logout().catch(() => {}).finally(() => {
+      clearToken();
+      window.location.replace('/login');
+    });
   };
 
   const toggleGroup = (key) =>
