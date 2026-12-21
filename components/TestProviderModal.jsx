@@ -113,27 +113,31 @@ export default function TestProviderModal({ open, onClose, initial = null }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal leader-config-modal"
+        className="modal leader-config-modal prov-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Test provider"
+        aria-label="Test unsaved provider"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-head">
-          <div>
-            <h2>Test provider</h2>
-            <p className="muted">
-              Check a provider, base URL, key and model with one real request. Nothing is saved, and the key is never
-              logged or stored.
-            </p>
+        <div className="modal-head prov-modal-head">
+          <div className="prov-modal-title">
+            <span className="prov-modal-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 2v6M15 2v6M7 8h10v3a5 5 0 0 1-10 0V8ZM12 16v6" />
+              </svg>
+            </span>
+            <div>
+              <h2>Test unsaved provider</h2>
+              <p>Check a provider, base URL, key and model with one real request. Nothing is saved, and the key is never logged or stored.</p>
+            </div>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-            Close
+          <button type="button" className="prov-modal-close" onClick={onClose} aria-label="Close">
+            ×
           </button>
         </div>
 
-        <div className="modal-body">
-          <div className="form-grid">
+        <div className="modal-body prov-modal-body">
+          <div className="prov-form-grid">
             <Field label="Provider kind" hint="Same wire formats as the provider registry.">
               <select
                 value={draft.kind}
@@ -193,20 +197,20 @@ export default function TestProviderModal({ open, onClose, initial = null }) {
               type="password"
               value={draft.apiKey}
               onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
-              placeholder={needsKey ? 'sk-...' : 'Not required'}
+              placeholder={needsKey ? 'sk-…' : 'Not required'}
               disabled={!needsKey}
               autoComplete="off"
             />
           </Field>
 
-          <div className="inline-form" style={{ marginBottom: 14 }}>
+          <div className="prov-modal-toolbar">
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               disabled={busy === 'fetch' || (needsKey && !draft.apiKey.trim()) || (needsBase && !draft.baseUrl.trim())}
               onClick={fetchModels}
             >
-              {busy === 'fetch' ? 'Fetching...' : 'Fetch free models'}
+              {busy === 'fetch' ? 'Fetching…' : 'Fetch free models'}
             </button>
             <button
               type="button"
@@ -219,7 +223,7 @@ export default function TestProviderModal({ open, onClose, initial = null }) {
               }
               onClick={runTest}
             >
-              {busy === 'test' ? 'Testing...' : 'Test provider'}
+              {busy === 'test' ? 'Testing…' : 'Test provider'}
             </button>
           </div>
 
@@ -229,11 +233,11 @@ export default function TestProviderModal({ open, onClose, initial = null }) {
                 value={models.some((model) => model.modelId === draft.modelId) ? draft.modelId : ''}
                 onChange={(e) => setDraft({ ...draft, modelId: e.target.value })}
               >
-                <option value="">Choose a model...</option>
+                <option value="">Choose a model…</option>
                 {models.map((model) => (
                   <option key={model.modelId} value={model.modelId}>
                     {model.modelId}
-                    {model.label && model.label !== model.modelId ? ` - ${model.label}` : ''}
+                    {model.label && model.label !== model.modelId ? ` — ${model.label}` : ''}
                   </option>
                 ))}
               </select>
@@ -252,7 +256,7 @@ export default function TestProviderModal({ open, onClose, initial = null }) {
               list={listId}
               value={draft.modelId}
               onChange={(e) => setDraft({ ...draft, modelId: e.target.value })}
-              placeholder={needsModel ? 'gpt-4o-mini' : 'mock-1'}
+              placeholder={needsModel ? 'e.g. gpt-4o-mini' : 'mock-1'}
               autoComplete="off"
             />
             <datalist id={listId}>
@@ -266,15 +270,15 @@ export default function TestProviderModal({ open, onClose, initial = null }) {
           <Notice tone="bad">{error}</Notice>
 
           {result ? (
-            <div style={{ marginTop: 12 }}>
+            <div className="prov-result-card">
               <div className="leader-config-status">
                 <Badge tone={result.ok ? 'good' : 'bad'}>{result.ok ? 'Connected' : 'Failed'}</Badge>
                 {result.modelId ? <Badge tone="neutral">{result.modelId}</Badge> : null}
                 <Badge tone="neutral">{Number(result.latencyMs || 0)}ms</Badge>
               </div>
               {result.ok ? (
-                <p className="soft" style={{ fontSize: 12.5, margin: '0 0 6px' }}>
-                  Reply: <span className="mono">{result.responsePreview}</span>
+                <p className="prov-result-line">
+                  Reply <span className="mono">{result.responsePreview}</span>
                 </p>
               ) : (
                 <Notice tone="bad">{result.error || 'Provider test failed'}</Notice>

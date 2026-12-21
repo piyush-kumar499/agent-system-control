@@ -65,9 +65,16 @@ export default function AddImageProviderModal({ open, onClose, onCreated }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-head prov-modal-head">
-          <div>
-            <h2>Add image provider</h2>
-            <p>Image keys and models stay separate from chat providers.</p>
+          <div className="prov-modal-title">
+            <span className="prov-modal-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </span>
+            <div>
+              <h2>Add image provider</h2>
+              <p>Image keys and models stay separate from chat providers.</p>
+            </div>
           </div>
           <button type="button" className="prov-modal-close" onClick={onClose} aria-label="Close">
             ×

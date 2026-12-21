@@ -70,9 +70,16 @@ export default function AddProviderModal({ open, onClose, onCreated }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-head prov-modal-head">
-          <div>
-            <h2>Add provider</h2>
-            <p>Create the provider first; keys, limits and models are added on its card afterwards.</p>
+          <div className="prov-modal-title">
+            <span className="prov-modal-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </span>
+            <div>
+              <h2>Add provider</h2>
+              <p>Create the provider first; keys, limits and models are added on its card afterwards.</p>
+            </div>
           </div>
           <button type="button" className="prov-modal-close" onClick={onClose} aria-label="Close">
             ×

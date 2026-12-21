@@ -135,7 +135,7 @@ function LeaderConfigForm({ role, config, onChanged }) {
         ) : null}
       </div>
 
-      <p className="soft" style={{ fontSize: 12.5, margin: '0 0 16px' }}>
+      <p className="prov-modal-help">
         {isSubmanager
           ? 'This shared key is used only by the two model-quality sub-managers for benchmarking and judging. If it fails, the Manager config is tried next, then the CEO config. Regular agents and teams never see or use it.'
           : `This key is used only by the ${roleName}. If it fails, the other leader’s key is tried next (a sub-manager falls back to the Manager, then the CEO). Regular agents and teams never see or use it.`}
@@ -191,7 +191,7 @@ function LeaderConfigForm({ role, config, onChanged }) {
         />
       </Field>
 
-      <div className="inline-form" style={{ marginBottom: 16 }}>
+      <div className="prov-modal-toolbar">
         <button
           type="button"
           className="btn btn-ghost btn-sm"
@@ -204,7 +204,7 @@ function LeaderConfigForm({ role, config, onChanged }) {
           {busy === 'save' ? 'Saving…' : 'Save provider'}
         </button>
         {config?.keySet ? (
-          <button type="button" className="btn btn-quiet btn-sm" disabled={busy === 'clear'} onClick={clearKey}>
+          <button type="button" className="btn btn-danger btn-sm" disabled={busy === 'clear'} onClick={clearKey}>
             {busy === 'clear' ? 'Removing…' : 'Remove key'}
           </button>
         ) : null}
@@ -232,14 +232,13 @@ function LeaderConfigForm({ role, config, onChanged }) {
           <div className="leader-model-list">
             {models.map((model) => (
               <span key={model.modelId} className="leader-model-chip">
-                <span className="mono" style={{ fontSize: 12 }}>
-                  {model.modelId}
-                </span>
+                <span className="mono">{model.modelId}</span>
                 <button
                   type="button"
                   className="btn btn-quiet btn-sm"
                   disabled={busy === `model-${model.modelId}`}
                   title={`Remove ${model.modelId} from this list`}
+                  aria-label={`Remove ${model.modelId} from this list`}
                   onClick={() => removeModel(model.modelId)}
                 >
                   ×
@@ -255,7 +254,7 @@ function LeaderConfigForm({ role, config, onChanged }) {
           list={listId}
           value={draft.modelId}
           onChange={(e) => setDraft({ ...draft, modelId: e.target.value })}
-          placeholder="gpt-4o-mini"
+          placeholder="e.g. gpt-4o-mini"
           autoComplete="off"
         />
         <datalist id={listId}>
@@ -319,43 +318,50 @@ export default function LeaderKeysModal({ open, onClose }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal leader-config-modal"
+        className="modal leader-config-modal prov-modal prov-modal-wide"
         role="dialog"
         aria-modal="true"
         aria-label="Leader provider keys"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-head">
-          <div>
-            <h2>Leader provider keys</h2>
-            <p className="muted">
-              Dedicated provider, model and API key for the CEO, Manager and the two shared Sub-managers. If one fails,
-              the next configured leader key is tried automatically.
-            </p>
+        <div className="modal-head prov-modal-head">
+          <div className="prov-modal-title">
+            <span className="prov-modal-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="8" cy="15" r="4" />
+                <path d="m11 12 8-8M17 6l2 2M14 9l2 2" />
+              </svg>
+            </span>
+            <div>
+              <h2>Leader provider keys</h2>
+              <p>Dedicated provider, model and API key for the CEO, Manager and the two shared Sub-managers. If one fails, the next configured leader key is tried automatically.</p>
+            </div>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-            Close
+          <button type="button" className="prov-modal-close" onClick={onClose} aria-label="Close">
+            ×
           </button>
         </div>
 
-        <div className="modal-tabs" role="tablist" aria-label="Leader">
+        <div className="prov-modal-tabs" role="tablist" aria-label="Leader">
           {['ceo', 'manager', 'submanager'].map((role) => (
             <button
               key={role}
               type="button"
               role="tab"
               aria-selected={tab === role}
-              className={tab === role ? 'active' : ''}
+              className={tab === role ? 'is-active' : ''}
               onClick={() => setTab(role)}
             >
               {ROLE_LABELS[role]}
-              {data[role]?.keySet ? ' · configured' : ''}
+              {data[role]?.keySet ? (
+                <span className="prov-tab-dot" title="Configured" aria-label="Configured" />
+              ) : null}
             </button>
           ))}
         </div>
 
-        <div className="modal-body">
-          {loading ? <p className="soft">Loading…</p> : null}
+        <div className="modal-body prov-modal-body">
+          {loading ? <p className="prov-empty-note">Loading…</p> : null}
           {error ? <Notice tone="bad">{error}</Notice> : null}
           {!loading && !error ? (
             <LeaderConfigForm key={tab} role={tab} config={data[tab]} onChanged={(config) => updateRole(tab, config)} />

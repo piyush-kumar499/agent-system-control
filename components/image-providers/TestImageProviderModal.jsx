@@ -127,27 +127,33 @@ export default function TestImageProviderModal({ open, onClose, initial = null }
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal leader-config-modal"
+        className="modal leader-config-modal prov-modal"
         role="dialog"
         aria-modal="true"
         aria-label="Test image generation"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-head">
-          <div>
-            <h2>Test image generation</h2>
-            <p className="muted">
-              Checks an unsaved image provider with one real generation. Nothing is saved — no provider, key, model or
-              image — and the key is masked out of errors.
-            </p>
+        <div className="modal-head prov-modal-head">
+          <div className="prov-modal-title">
+            <span className="prov-modal-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <circle cx="9" cy="10" r="1.5" />
+                <path d="m21 16-5.2-5.2a1.5 1.5 0 0 0-2.1 0L6 18.5" />
+              </svg>
+            </span>
+            <div>
+              <h2>Test unsaved image provider</h2>
+              <p>Check an image provider with one real generation. Nothing is saved — no provider, key, model or image — and the key is masked out of errors.</p>
+            </div>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-            Close
+          <button type="button" className="prov-modal-close" onClick={onClose} aria-label="Close">
+            ×
           </button>
         </div>
 
-        <div className="modal-body">
-          <div className="form-grid">
+        <div className="modal-body prov-modal-body">
+          <div className="prov-form-grid">
             <Field label="Provider kind">
               <select
                 value={kind}
@@ -188,7 +194,7 @@ export default function TestImageProviderModal({ open, onClose, initial = null }
           </div>
 
           {cloudflare ? (
-            <Field label="Base URL override (optional)" hint="Default: https://api.cloudflare.com/client/v4">
+            <Field label="Base URL override" hint="Optional — default is https://api.cloudflare.com/client/v4.">
               <input
                 value={draft.baseUrl}
                 onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
@@ -208,7 +214,7 @@ export default function TestImageProviderModal({ open, onClose, initial = null }
             />
           </Field>
 
-          <div className="inline-form" style={{ marginBottom: 14 }}>
+          <div className="prov-modal-toolbar">
             {cloudflare ? (
               <button
                 type="button"
@@ -242,12 +248,12 @@ export default function TestImageProviderModal({ open, onClose, initial = null }
 
           {presets.length ? (
             <Field label="Quick presets">
-              <div className="row-actions">
+              <div className="prov-preset-grid">
                 {presets.map((preset) => (
                   <button
                     key={preset.modelId}
                     type="button"
-                    className="btn btn-quiet btn-sm"
+                    className="btn btn-ghost btn-sm"
                     onClick={() => setDraft({ ...draft, modelId: preset.modelId })}
                   >
                     {preset.label}
@@ -264,7 +270,7 @@ export default function TestImageProviderModal({ open, onClose, initial = null }
               onBlur={() => {
                 if (cloudflare && draft.modelId) setDraft({ ...draft, modelId: normalizeCloudflare(draft.modelId) });
               }}
-              placeholder={cloudflare ? '@cf/black-forest-labs/flux-1-schnell' : 'gpt-image-1'}
+              placeholder={cloudflare ? 'e.g. @cf/black-forest-labs/flux-1-schnell' : 'e.g. gpt-image-1'}
               autoComplete="off"
             />
           </Field>
@@ -273,7 +279,7 @@ export default function TestImageProviderModal({ open, onClose, initial = null }
             <input
               value={draft.prompt}
               onChange={(e) => setDraft({ ...draft, prompt: e.target.value })}
-              placeholder="A bright modern study desk, editorial illustration"
+              placeholder="e.g. A bright modern study desk, editorial illustration"
             />
           </Field>
 
@@ -281,16 +287,19 @@ export default function TestImageProviderModal({ open, onClose, initial = null }
           <Notice tone="bad">{error}</Notice>
 
           {initial?.saved ? (
-            <div className="inline-form" style={{ marginTop: 6 }}>
-              <button type="button" className="btn btn-ghost btn-sm" disabled={busy === 'saved'} onClick={testSaved}>
-                {busy === 'saved' ? 'Testing saved chain…' : 'Test saved fallback chain'}
-              </button>
-              <small className="soft">Uses your saved image providers, models and keys in fallback order.</small>
+            <div className="prov-modal-section" style={{ marginTop: 12, marginBottom: 0 }}>
+              <span className="prov-modal-section-title">Saved chain</span>
+              <div className="prov-modal-toolbar" style={{ marginBottom: 0 }}>
+                <button type="button" className="btn btn-ghost btn-sm" disabled={busy === 'saved'} onClick={testSaved}>
+                  {busy === 'saved' ? 'Testing saved chain…' : 'Test saved fallback chain'}
+                </button>
+                <small>Uses your saved image providers, models and keys in fallback order.</small>
+              </div>
             </div>
           ) : null}
 
           {result?.preview || result?.url ? (
-            <div style={{ marginTop: 12 }}>
+            <div className="prov-result-card">
               <div className="leader-config-status">
                 <Badge tone={result.ok === false ? 'bad' : 'good'}>{result.ok === false ? 'Failed' : 'Generated'}</Badge>
                 <Badge tone="neutral">{imageKindLabel(result.kind || kind)}</Badge>
@@ -304,11 +313,11 @@ export default function TestImageProviderModal({ open, onClose, initial = null }
                 {result.attempts ? <Badge tone="neutral">{result.attempts} attempt(s)</Badge> : null}
               </div>
               <img
+                className="prov-result-preview"
                 src={result.preview || result.url}
                 alt="Image generation test preview"
-                style={{ display: 'block', width: '100%', maxWidth: 360, borderRadius: 10, marginTop: 8 }}
               />
-              <p className="soft" style={{ fontSize: 12, marginTop: 6 }}>
+              <p className="prov-result-line">
                 {result.provider ? `${result.provider} · ` : ''}
                 Not saved.
               </p>
