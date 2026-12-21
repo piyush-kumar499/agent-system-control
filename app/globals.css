@@ -1909,6 +1909,7 @@ td strong { font-weight: 600; }
 .prov-inline-control input { min-width: 0; flex: 1 1 auto; }
 .prov-inline-control .btn { flex: none; }
 .prov-cap-row { margin-top: 12px; }
+.prov-card-body > .prov-cap-row:first-child { margin-top: 0; }
 .prov-cap-row .cap-summary {
   border: 1px solid var(--ui-line); border-radius: 10px; padding: 9px 11px;
   background: #fbfbfd; min-width: 0; max-width: 560px;
@@ -1917,6 +1918,7 @@ td strong { font-weight: 600; }
 .prov-cap-row .cap-top strong { font-size: 12.5px; }
 .prov-cap-row .cap-top small { font-size: 11px; color: var(--ui-soft); }
 .prov-cap-row .cap-bar { margin-top: 7px; }
+.prov-cap-row .cap-bar.is-unlimited i { background: #cbd5e1; }
 
 .prov-sections { margin-top: 12px; }
 .providers-page .collapse { border-top: 1px solid var(--ui-line); margin-top: 0; }

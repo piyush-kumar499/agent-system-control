@@ -38,6 +38,12 @@ export function maskAccountId(value) {
   return `••••••${text.slice(-4)}`;
 }
 
+function formatInt(value) {
+  const digits = String(value ?? '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  return Number(digits).toLocaleString('en-US');
+}
+
 function whenFuture(iso) {
   if (!iso) return '';
   const ms = Date.parse(iso) - Date.now();
@@ -53,12 +59,19 @@ export default function ImageProviderCard({ provider, index, total, onChanged, o
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [limitDraft, setLimitDraft] = useState(String(provider.dailyLimit || 0));
 
   useEffect(() => {
     setFetched(null);
     setError(null);
     setMessage(null);
+    setEditOpen(false);
   }, [provider.id]);
+
+  useEffect(() => {
+    setLimitDraft(String(provider.dailyLimit || 0));
+  }, [provider.dailyLimit]);
 
   const act = async (name, fn) => {
     setBusy(name);
@@ -76,7 +89,14 @@ export default function ImageProviderCard({ provider, index, total, onChanged, o
   };
 
   const cloudflare = provider.kind === 'cloudflare';
-  const readyKeys = provider.keys.filter((key) => !key.coolingDown).length;
+  const readyKeys =
+    typeof provider.openKeys === 'number'
+      ? provider.openKeys
+      : provider.keys.filter((key) => !key.coolingDown && !key.exhausted).length;
+  const capUsed = Number(provider.used || 0);
+  const capCapacity = Number(provider.capacity || 0);
+  const capUnlimited = Boolean(provider.unlimited);
+  const capPct = capCapacity > 0 ? Math.min(100, Math.round((capUsed / capCapacity) * 100)) : 0;
 
   /** List the live catalogue only. Nothing is stored until a row is clicked. */
   const fetchModels = () =>
@@ -130,13 +150,22 @@ export default function ImageProviderCard({ provider, index, total, onChanged, o
               <strong>No usable key</strong>
               <span>
                 {provider.keys.length
-                  ? 'Every key is cooling down. Image requests skip this provider until a key is ready.'
+                  ? 'Every key is cooling down or at its daily limit. Image requests skip this provider until a key is ready.'
                   : 'Add an API key below — image requests skip this provider without one.'}
               </span>
             </div>
           ) : null}
         </div>
         <div className="prov-card-actions">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm prov-edit-toggle"
+            aria-expanded={editOpen}
+            title="Edit daily image limit"
+            onClick={() => setEditOpen((value) => !value)}
+          >
+            {editOpen ? 'Close edit' : 'Edit'}
+          </button>
           <button
             type="button"
             role="switch"
@@ -210,6 +239,60 @@ export default function ImageProviderCard({ provider, index, total, onChanged, o
       </header>
 
       <div className="prov-card-body">
+        {editOpen ? (
+          <div className="prov-edit-panel">
+            <div className="prov-edit-head">Daily image limit</div>
+            <div className="prov-limit-row">
+              <Field
+                label="Daily image limit per key"
+                hint="Maximum image generations per key per IST day. 0 = unlimited."
+              >
+                <div className="prov-inline-control">
+                  <input
+                    value={formatInt(limitDraft)}
+                    onChange={(e) => setLimitDraft(e.target.value.replace(/[^\d]/g, ''))}
+                    inputMode="numeric"
+                    placeholder="e.g. 100"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={busy === 'limit' || String(provider.dailyLimit || 0) === String(limitDraft)}
+                    onClick={() =>
+                      act('limit', () =>
+                        company
+                          .updateImageProvider(provider.id, {
+                            dailyLimit: Math.max(0, Math.round(Number(limitDraft) || 0)),
+                          })
+                          .then(() => 'Daily limit saved'),
+                      )
+                    }
+                  >
+                    Save limit
+                  </button>
+                </div>
+              </Field>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="prov-cap-row">
+          <div className="cap-summary">
+            <div className="cap-top">
+              <strong>
+                {formatInt(capUsed)} / {capUnlimited ? 'unlimited' : formatInt(capCapacity)} image
+                {capCapacity === 1 ? '' : 's'} today
+              </strong>
+              <small>
+                {provider.keys.length} key{provider.keys.length === 1 ? '' : 's'} · {readyKeys} open
+              </small>
+            </div>
+            <div className={`cap-bar${!capUnlimited && capPct >= 100 ? ' is-full' : !capUnlimited && capPct >= 80 ? ' is-warn' : ''}${capUnlimited ? ' is-unlimited' : ''}`}>
+              <i style={{ width: `${capUnlimited ? 100 : capPct}%` }} />
+            </div>
+          </div>
+        </div>
+
         <div className="prov-sections">
           <Collapsible
             title="API keys"
@@ -232,7 +315,9 @@ export default function ImageProviderCard({ provider, index, total, onChanged, o
                       <tr key={key.id}>
                         <td>{key.label || 'key'}</td>
                         <td>
-                          {key.coolingDown ? (
+                          {key.exhausted ? (
+                            <Badge tone="warn">Daily limit</Badge>
+                          ) : key.coolingDown ? (
                             <Badge tone="warn">cooldown {whenFuture(key.cooldownUntil)}</Badge>
                           ) : (
                             <Badge tone="good">ready</Badge>
