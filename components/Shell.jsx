@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { clearToken, company, getToken } from '@/lib/api';
 
 /*
@@ -11,75 +11,93 @@ import { clearToken, company, getToken } from '@/lib/api';
  * "sidebar does nothing" symptom. A document navigation cannot be cancelled by
  * a client render, so the navigation always works.
  *
- * Order matters: the owner's highest-priority pages are direct links first,
- * secondary pages live in dropdown submenus so the bar stays on one row.
+ * Menu order follows how the company is actually operated: daily work first,
+ * then the company, communication, publishing, operations and administration.
+ * Each dropdown groups related pages, and the global search stays one click
+ * away instead of being buried under setup.
  */
 
 const NAV_ITEMS = [
   { href: '/', label: 'Dashboard', icon: 'grid' },
-  { href: '/ceo', label: 'CEO', icon: 'crown' },
-  { href: '/manager', label: 'Manager', icon: 'users' },
-  { href: '/reports', label: 'Daily report', icon: 'calendar' },
-  { href: '/budget', label: 'Budget', icon: 'coin' },
-  { href: '/owner', label: 'Approvals', icon: 'check' },
   {
-    key: 'talk',
-    label: 'Talk',
-    icon: 'chat',
+    key: 'work',
+    label: 'Work',
+    icon: 'briefcase',
     items: [
-      { href: '/comms', label: 'Company comms', icon: 'chat' },
-      { href: '/talk/ceo', label: 'Talk to CEO', icon: 'chat' },
-      { href: '/talk/manager', label: 'Talk to Manager', icon: 'chat' },
-      { href: '/inbox', label: 'Owner inbox', icon: 'mail' },
-      { href: '/escalations', label: 'Escalations', icon: 'flag' },
+      { href: '/owner', label: 'Approvals', icon: 'check' },
+      { href: '/work', label: 'Live work', icon: 'pulse' },
+      { href: '/activity', label: 'Activity', icon: 'list' },
     ],
   },
   {
-    key: 'team',
-    label: 'Team',
-    icon: 'layers',
+    key: 'company',
+    label: 'Company',
+    icon: 'building',
     items: [
-      { href: '/agents', label: 'Agents', icon: 'user' },
-      { href: '/work', label: 'Live work', icon: 'pulse' },
+      { section: 'Leadership', href: '/ceo', label: 'CEO', icon: 'crown' },
+      { href: '/manager', label: 'Manager', icon: 'users' },
+      { href: '/reports', label: 'Daily report', icon: 'calendar' },
+      { section: 'People', href: '/agents', label: 'Agents', icon: 'user' },
       { href: '/teams', label: 'Teams', icon: 'layers' },
-      { href: '/activity', label: 'Activity', icon: 'pulse' },
-      { href: '/office', label: 'Office', icon: 'building' },
+      { href: '/office', label: 'Virtual office', icon: 'building' },
+    ],
+  },
+  {
+    key: 'comms',
+    label: 'Comms',
+    icon: 'chat',
+    items: [
+      { section: 'Channels', href: '/comms', label: 'Company comms', icon: 'chat' },
+      { href: '/talk/ceo', label: 'Talk to CEO', icon: 'chat' },
+      { href: '/talk/manager', label: 'Talk to Manager', icon: 'chat' },
+      { section: 'Owner follow-up', href: '/inbox', label: 'Owner inbox', icon: 'mail' },
+      { href: '/escalations', label: 'Escalations', icon: 'flag' },
     ],
   },
   {
     key: 'content',
     label: 'Content',
-    icon: 'pulse',
+    icon: 'book',
     items: [
-      { href: '/research', label: 'Research', icon: 'pulse' },
-      { href: '/courses', label: 'Courses', icon: 'book' },
+      { href: '/research', label: 'Research', icon: 'search' },
+      { href: '/editorial', label: 'Editorial board', icon: 'check' },
       { href: '/blogs', label: 'Blogs', icon: 'calendar' },
-      { href: '/editorial', label: 'Editorial', icon: 'check' },
+      { href: '/courses', label: 'Courses', icon: 'book' },
       { href: '/images', label: 'Images', icon: 'image' },
     ],
   },
   {
-    key: 'setup',
-    label: 'Setup',
+    key: 'operations',
+    label: 'Operations',
+    icon: 'pulse',
+    items: [
+      { section: 'Cost & reliability', href: '/budget', label: 'Budget & spend', icon: 'coin' },
+      { href: '/alerts', label: 'Alerts & rules', icon: 'bell' },
+      { href: '/health', label: 'Health & heartbeats', icon: 'pulse' },
+      { href: '/traces', label: 'Run traces & replay', icon: 'list' },
+      { section: 'Providers & prompts', href: '/providers', label: 'Providers & models', icon: 'key' },
+      { href: '/providers/ops', label: 'Provider & model ops', icon: 'pulse' },
+      { href: '/prompts', label: 'Prompts & versions', icon: 'sliders' },
+    ],
+  },
+  {
+    key: 'admin',
+    label: 'Admin',
     icon: 'sliders',
     items: [
-      { href: '/providers', label: 'Providers & models', icon: 'key' },
-      { href: '/providers/ops', label: 'Provider ops', icon: 'pulse' },
-      { href: '/alerts', label: 'Alerts & rules', icon: 'bell' },
-      { href: '/prompts', label: 'Prompts & versions', icon: 'sliders' },
       { href: '/settings', label: 'Settings', icon: 'sliders' },
-      { href: '/health', label: 'Health & heartbeats', icon: 'pulse' },
-      { href: '/traces', label: 'Run traces', icon: 'pulse' },
-      { href: '/retention', label: 'Retention', icon: 'archive' },
+      { href: '/retention', label: 'Retention controls', icon: 'archive' },
       { href: '/backups', label: 'Backups & restore', icon: 'archive' },
-      { href: '/search', label: 'Global search', icon: 'search' },
       { href: '/audit', label: 'Audit & sessions', icon: 'shield' },
     ],
   },
+  { href: '/search', label: 'Search', icon: 'search' },
 ];
 
 const ICONS = {
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  briefcase: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16M10 13v2h4v-2',
+  list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   crown: 'M3 8l4 9h10l4-9-6 4-4-7-4 7z',
   users: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M16 11a3 3 0 1 0 0-6M22 20c0-3-2-4.6-4-5',
   layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 18l9 5 9-5',
@@ -122,6 +140,17 @@ function isPathActive(pathname, href) {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function sectioned(items) {
+  const groups = [];
+  for (const item of items) {
+    const title = item.section || '';
+    const last = groups[groups.length - 1];
+    if (last && last.title === title) last.items.push(item);
+    else groups.push({ title, items: [item] });
+  }
+  return groups;
+}
+
 export default function Shell({ children, pathname: givenPath }) {
   const [pathname, setPathname] = useState(givenPath || '');
   const [ready, setReady] = useState(false);
@@ -134,7 +163,16 @@ export default function Shell({ children, pathname: givenPath }) {
   const hoverTimer = useRef(null);
   const openByHover = useRef(null);
 
-  const isActive = (href) => isPathActive(pathname, href);
+  // Pick the most specific matching URL so /providers/ops does not also light
+  // up /providers in the same menu.
+  const navHrefs = NAV_ITEMS.flatMap((item) =>
+    item.items ? item.items.map((sub) => sub.href) : [item.href],
+  );
+  const activeHref =
+    navHrefs
+      .filter((href) => isPathActive(pathname, href))
+      .sort((a, b) => b.length - a.length)[0] || '';
+  const isActive = (href) => href === activeHref;
 
   useEffect(() => {
     setPathname(window.location.pathname || '/');
@@ -335,25 +373,30 @@ export default function Shell({ children, pathname: givenPath }) {
                   </button>
                   {open ? (
                     <div className="topnav-dd" id={panelId} role="menu" aria-label={`${item.label} menu`}>
-                      {item.items.map((sub) => {
-                        const subActive = isActive(sub.href);
-                        return (
-                          <a
-                            key={sub.href}
-                            href={sub.href}
-                            role="menuitem"
-                            className={`topnav-dd-item${subActive ? ' is-active' : ''}`}
-                            aria-current={subActive ? 'page' : undefined}
-                            onClick={() => {
-                              setOpenMenu(null);
-                              openByHover.current = null;
-                            }}
-                          >
-                            <Icon name={sub.icon} />
-                            <span>{sub.label}</span>
-                          </a>
-                        );
-                      })}
+                      {sectioned(item.items).map((group, groupIndex) => (
+                        <Fragment key={group.title || groupIndex}>
+                          {group.title ? <div className="topnav-dd-heading">{group.title}</div> : null}
+                          {group.items.map((sub) => {
+                            const subActive = isActive(sub.href);
+                            return (
+                              <a
+                                key={sub.href}
+                                href={sub.href}
+                                role="menuitem"
+                                className={`topnav-dd-item${subActive ? ' is-active' : ''}`}
+                                aria-current={subActive ? 'page' : undefined}
+                                onClick={() => {
+                                  setOpenMenu(null);
+                                  openByHover.current = null;
+                                }}
+                              >
+                                <Icon name={sub.icon} />
+                                <span>{sub.label}</span>
+                              </a>
+                            );
+                          })}
+                        </Fragment>
+                      ))}
                     </div>
                   ) : null}
                 </div>
@@ -455,21 +498,26 @@ export default function Shell({ children, pathname: givenPath }) {
                   <Chevron className="chev" />
                 </button>
                 <div id={panelId} className="drawer-group-panel" hidden={!expanded}>
-                  {item.items.map((sub) => {
-                    const subActive = isActive(sub.href);
-                    return (
-                      <a
-                        key={sub.href}
-                        href={sub.href}
-                        className={`drawer-sublink${subActive ? ' is-active' : ''}`}
-                        aria-current={subActive ? 'page' : undefined}
-                        onClick={() => closeDrawer()}
-                      >
-                        <Icon name={sub.icon} size={16} />
-                        <span>{sub.label}</span>
-                      </a>
-                    );
-                  })}
+                  {sectioned(item.items).map((group, groupIndex) => (
+                    <Fragment key={group.title || groupIndex}>
+                      {group.title ? <div className="drawer-sublabel">{group.title}</div> : null}
+                      {group.items.map((sub) => {
+                        const subActive = isActive(sub.href);
+                        return (
+                          <a
+                            key={sub.href}
+                            href={sub.href}
+                            className={`drawer-sublink${subActive ? ' is-active' : ''}`}
+                            aria-current={subActive ? 'page' : undefined}
+                            onClick={() => closeDrawer()}
+                          >
+                            <Icon name={sub.icon} size={16} />
+                            <span>{sub.label}</span>
+                          </a>
+                        );
+                      })}
+                    </Fragment>
+                  ))}
                 </div>
               </div>
             );
