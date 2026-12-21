@@ -208,6 +208,7 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
   const [error, setError] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [catalogue, setCatalogue] = useState(null);
+  const [editOpen, setEditOpen] = useState(false);
   const [qualityQuery, setQualityQuery] = useState('');
   const [qualityStatus, setQualityStatus] = useState('all');
   const chatModels = (provider.models || []).filter(isChatModel);
@@ -227,6 +228,7 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
 
   useEffect(() => {
     setConfirmDelete(false);
+    setEditOpen(false);
   }, [provider.id]);
 
   useEffect(() => {
@@ -345,13 +347,18 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
             </Badge>
             {provider.paidEnabled ? <Badge tone="warn">Paid allowed</Badge> : null}
           </div>
-          <p className="prov-card-meta">
-            <span>{provider.kind}</span>
-            {provider.baseUrl ? <span>{provider.baseUrl}</span> : null}
-          </p>
         </div>
 
         <div className="prov-card-actions">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm prov-edit-toggle"
+            aria-expanded={editOpen}
+            title="Edit connection details and daily token limit"
+            onClick={() => setEditOpen((value) => !value)}
+          >
+            {editOpen ? 'Close edit' : 'Edit'}
+          </button>
           <button
             type="button"
             role="switch"
@@ -459,87 +466,96 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
       </header>
 
       <div className="prov-card-body">
-        <div className="prov-connection-row">
-          <Field label="Kind" hint="Wire format used by this provider.">
-            <select
-              value={providerDraft.kind}
-              onChange={(e) => setProviderDraft({ ...providerDraft, kind: e.target.value })}
-            >
-              {KINDS.map((kind) => (
-                <option key={kind.value} value={kind.value}>
-                  {kind.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field
-            label="Base URL"
-            hint={
-              providerDraft.kind === 'gemini'
-                ? 'Default: https://generativelanguage.googleapis.com/v1beta'
-                : 'OpenAI-compatible root ending at /v1.'
-            }
-          >
-            <input
-              value={providerDraft.baseUrl}
-              onChange={(e) => setProviderDraft({ ...providerDraft, baseUrl: e.target.value })}
-              placeholder={
-                providerDraft.kind === 'gemini'
-                  ? 'https://generativelanguage.googleapis.com/v1beta'
-                  : 'https://api.openai.com/v1'
-              }
-            />
-          </Field>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm prov-save-btn"
-            disabled={
-              busy === 'connection' ||
-              (providerDraft.kind === provider.kind && String(providerDraft.baseUrl || '') === String(provider.baseUrl || ''))
-            }
-            onClick={() =>
-              act('connection', async () => {
-                await company.updateProvider(provider.id, {
-                  kind: providerDraft.kind,
-                  baseUrl: providerDraft.baseUrl.trim(),
-                });
-                return 'Connection saved';
-              })
-            }
-          >
-            {busy === 'connection' ? 'Saving…' : 'Save connection'}
-          </button>
-        </div>
-
-        <div className="prov-limit-row">
-          <Field
-            label="Daily token limit per key"
-            hint="Each key gets this many prompt + completion tokens per IST day. 0 = unlimited."
-          >
-            <div className="prov-inline-control">
-              <input
-                value={formatInt(dailyLimit)}
-                onChange={(e) => setDailyLimit(e.target.value.replace(/[^\d]/g, ''))}
-                inputMode="numeric"
-                placeholder="e.g. 2,000,000"
-              />
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={busy === 'limit' || String(provider.dailyTokenLimit || 0) === String(dailyLimit)}
-                onClick={() =>
-                  act('limit', () =>
-                    company
-                      .updateProvider(provider.id, { dailyTokenLimit: Math.max(0, Math.round(Number(dailyLimit) || 0)) })
-                      .then(() => 'Daily limit saved'),
-                  )
+        {editOpen ? (
+          <div className="prov-edit-panel">
+            <div className="prov-edit-head">Connection and limits</div>
+            <div className="prov-connection-row">
+              <Field label="Kind" hint="Wire format used by this provider.">
+                <select
+                  value={providerDraft.kind}
+                  onChange={(e) => setProviderDraft({ ...providerDraft, kind: e.target.value })}
+                >
+                  {KINDS.map((kind) => (
+                    <option key={kind.value} value={kind.value}>
+                      {kind.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                label="Base URL"
+                hint={
+                  providerDraft.kind === 'gemini'
+                    ? 'Default: https://generativelanguage.googleapis.com/v1beta'
+                    : 'OpenAI-compatible root ending at /v1.'
                 }
               >
-                Save limit
+                <input
+                  value={providerDraft.baseUrl}
+                  onChange={(e) => setProviderDraft({ ...providerDraft, baseUrl: e.target.value })}
+                  placeholder={
+                    providerDraft.kind === 'gemini'
+                      ? 'https://generativelanguage.googleapis.com/v1beta'
+                      : 'https://api.openai.com/v1'
+                  }
+                />
+              </Field>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm prov-save-btn"
+                disabled={
+                  busy === 'connection' ||
+                  (providerDraft.kind === provider.kind &&
+                    String(providerDraft.baseUrl || '') === String(provider.baseUrl || ''))
+                }
+                onClick={() =>
+                  act('connection', async () => {
+                    await company.updateProvider(provider.id, {
+                      kind: providerDraft.kind,
+                      baseUrl: providerDraft.baseUrl.trim(),
+                    });
+                    return 'Connection saved';
+                  })
+                }
+              >
+                {busy === 'connection' ? 'Saving…' : 'Save connection'}
               </button>
             </div>
-          </Field>
-          {cap ? (
+
+            <div className="prov-limit-row">
+              <Field
+                label="Daily token limit per key"
+                hint="Each key gets this many prompt + completion tokens per IST day. 0 = unlimited."
+              >
+                <div className="prov-inline-control">
+                  <input
+                    value={formatInt(dailyLimit)}
+                    onChange={(e) => setDailyLimit(e.target.value.replace(/[^\d]/g, ''))}
+                    inputMode="numeric"
+                    placeholder="e.g. 2,000,000"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={busy === 'limit' || String(provider.dailyTokenLimit || 0) === String(dailyLimit)}
+                    onClick={() =>
+                      act('limit', () =>
+                        company
+                          .updateProvider(provider.id, { dailyTokenLimit: Math.max(0, Math.round(Number(dailyLimit) || 0)) })
+                          .then(() => 'Daily limit saved'),
+                      )
+                    }
+                  >
+                    Save limit
+                  </button>
+                </div>
+              </Field>
+            </div>
+          </div>
+        ) : null}
+
+        {cap ? (
+          <div className="prov-cap-row">
             <div className="cap-summary">
               <div className="cap-top">
                 <strong>
@@ -556,8 +572,8 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
                 </div>
               ) : null}
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
 
         <div className="prov-sections">
           <Collapsible
