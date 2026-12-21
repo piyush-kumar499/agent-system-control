@@ -52,6 +52,7 @@ const NAV_ITEMS = [
     icon: 'pulse',
     items: [
       { href: '/research', label: 'Research', icon: 'pulse' },
+      { href: '/courses', label: 'Courses', icon: 'book' },
       { href: '/blogs', label: 'Blogs', icon: 'calendar' },
       { href: '/editorial', label: 'Editorial', icon: 'check' },
       { href: '/images', label: 'Images', icon: 'image' },
@@ -64,8 +65,11 @@ const NAV_ITEMS = [
     items: [
       { href: '/providers', label: 'Providers & models', icon: 'key' },
       { href: '/providers/ops', label: 'Provider ops', icon: 'pulse' },
+      { href: '/alerts', label: 'Alerts & rules', icon: 'bell' },
       { href: '/settings', label: 'Settings', icon: 'sliders' },
       { href: '/health', label: 'Health & heartbeats', icon: 'pulse' },
+      { href: '/retention', label: 'Retention', icon: 'archive' },
+      { href: '/search', label: 'Global search', icon: 'search' },
       { href: '/audit', label: 'Audit & sessions', icon: 'shield' },
     ],
   },
@@ -89,6 +93,10 @@ const ICONS = {
   shield: 'M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4',
   flag: 'M5 21V4M5 4h12l-2 4 2 4H5',
   coin: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v10M9 10c0-1 1.3-1.8 3-1.8s3 .8 3 1.8-1.3 1.8-3 1.8-3 .8-3 1.8 1.3 1.8 3 1.8 3-.8 3-1.8',
+  book: 'M4 5c3-1 6-1 8 1 2-2 5-2 8-1v13c-3-1-6-1-8 1-2-2-5-2-8-1zM12 6v13',
+  bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
+  archive: 'M3 7h18v4H3zM5 11v9h14v-9M9 15h6',
+  search: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM15 15l5 5',
 };
 
 function Icon({ name, size = 17, className }) {
