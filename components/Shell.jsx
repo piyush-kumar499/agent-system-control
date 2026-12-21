@@ -31,6 +31,7 @@ const NAV_ITEMS = [
       { href: '/talk/ceo', label: 'Talk to CEO', icon: 'chat' },
       { href: '/talk/manager', label: 'Talk to Manager', icon: 'chat' },
       { href: '/inbox', label: 'Owner inbox', icon: 'mail' },
+      { href: '/escalations', label: 'Escalations', icon: 'flag' },
     ],
   },
   {
@@ -62,6 +63,7 @@ const NAV_ITEMS = [
     icon: 'sliders',
     items: [
       { href: '/providers', label: 'Providers & models', icon: 'key' },
+      { href: '/providers/ops', label: 'Provider ops', icon: 'pulse' },
       { href: '/settings', label: 'Settings', icon: 'sliders' },
       { href: '/health', label: 'Health & heartbeats', icon: 'pulse' },
       { href: '/audit', label: 'Audit & sessions', icon: 'shield' },
@@ -85,6 +87,7 @@ const ICONS = {
   image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M8.5 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2',
   shield: 'M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4',
+  flag: 'M5 21V4M5 4h12l-2 4 2 4H5',
   coin: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v10M9 10c0-1 1.3-1.8 3-1.8s3 .8 3 1.8-1.3 1.8-3 1.8-3 .8-3 1.8 1.3 1.8 3 1.8 3-.8 3-1.8',
 };
 
