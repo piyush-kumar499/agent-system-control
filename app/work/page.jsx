@@ -17,6 +17,7 @@ import { company } from '@/lib/api';
 const STATE_LABEL = {
   working: 'Working',
   waiting: 'Waiting on image',
+  parked: 'Parked — auto-resume',
   review: 'In review',
   queued: 'Queued',
   idle: 'Idle',
@@ -26,10 +27,17 @@ const STATE_LABEL = {
 const STATE_TONE = {
   working: 'good',
   waiting: 'warn',
+  parked: 'warn',
   review: 'warn',
   queued: 'neutral',
   idle: 'neutral',
   paused: 'bad',
+};
+
+const FAILURE_LABEL = {
+  limit: 'Daily/rate limit',
+  connection: 'Connection issue',
+  provider: 'Provider/key unavailable',
 };
 
 function formatAge(ms) {
@@ -42,6 +50,8 @@ function formatAge(ms) {
 
 function thresholdFor(agent, thresholds) {
   if (!thresholds || !agent?.current) return null;
+  if (agent.state === 'parked') return null;
+  if (agent.state === 'waiting' && agent.current.providerWait) return null;
   if (agent.current.kind === 'work') {
     if (agent.state === 'queued') return thresholds.queueStuckMs;
     return thresholds.workStuckMs;
@@ -126,7 +136,14 @@ export default function WorkPage() {
                 <Stat
                   label="Active now"
                   value={String(Number(summary.working || 0) + Number(summary.queued || 0))}
-                  note={Number(summary.queued || 0) + ' queued · ' + Number(summary.working || 0) + ' running'}
+                  note={
+                    Number(summary.queued || 0) +
+                    ' queued · ' +
+                    Number(summary.working || 0) +
+                    ' running · ' +
+                    Number(summary.idle || 0) +
+                    ' idle'
+                  }
                   tone={Number(summary.working || 0) > 0 ? 'good' : undefined}
                 />
                 <Stat
@@ -135,15 +152,20 @@ export default function WorkPage() {
                   note={Number(summary.waiting || 0) + ' waiting on image · ' + Number(summary.review || 0) + ' in review'}
                 />
                 <Stat
-                  label="Stuck"
-                  value={String(Number(summary.stuck || 0))}
-                  note="Past the expected step window"
-                  tone={Number(summary.stuck || 0) > 0 ? 'bad' : 'good'}
+                  label="Parked"
+                  value={String(Number(summary.parked || 0))}
+                  note="Provider/limit wait · auto-resume, progress kept"
+                  tone={Number(summary.parked || 0) > 0 ? 'warn' : undefined}
                 />
                 <Stat
-                  label="Idle & paused"
-                  value={String(Number(summary.idle || 0) + Number(summary.paused || 0))}
-                  note={Number(summary.paused || 0) + ' paused · ' + Number(summary.total || 0) + ' agents total'}
+                  label="Stuck"
+                  value={String(Number(summary.stuck || 0))}
+                  note={
+                    Number(summary.stuck || 0) > 0
+                      ? 'Past the expected step window'
+                      : Number(summary.paused || 0) + ' paused · ' + Number(summary.total || 0) + ' agents total'
+                  }
+                  tone={Number(summary.stuck || 0) > 0 ? 'bad' : 'good'}
                 />
               </div>
 
@@ -201,10 +223,32 @@ export default function WorkPage() {
                                   <span>In this step {formatAge(agent.current.ageMs)}</span>
                                   <span>Since {relativeTime(agent.current.since)}</span>
                                   {threshold ? <span>Window {formatAge(threshold)}</span> : null}
+                                  {agent.current.providerWait ? (
+                                    <Badge tone="warn">provider wait</Badge>
+                                  ) : null}
+                                  {agent.current.failureKind ? (
+                                    <span>{FAILURE_LABEL[agent.current.failureKind] || agent.current.failureKind}</span>
+                                  ) : null}
+                                  {agent.current.resumeAt ? (
+                                    <span>Auto-resume {new Date(agent.current.resumeAt).toLocaleString()}</span>
+                                  ) : null}
+                                  {agent.current.attempts ? (
+                                    <span>
+                                      {agent.current.attempts} attempt{agent.current.attempts === 1 ? '' : 's'}
+                                    </span>
+                                  ) : null}
+                                  {agent.current.ownerNotifiedAt ? (
+                                    <span>Owner notified {relativeTime(agent.current.ownerNotifiedAt)}</span>
+                                  ) : null}
                                   {agent.lastActivityAt ? (
                                     <span>Last activity {relativeTime(agent.lastActivityAt)}</span>
                                   ) : null}
                                 </div>
+                                {agent.current.reason &&
+                                agent.current.reason !== agent.current.detail &&
+                                agent.state !== 'parked' ? (
+                                  <p className="work-detail">{agent.current.reason}</p>
+                                ) : null}
                               </>
                             ) : (
                               <div className="work-idle">

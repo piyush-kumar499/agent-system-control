@@ -33,6 +33,11 @@ const GROUPS = [
     note: 'The shared company description from Settings.',
   },
   {
+    key: 'base_brain',
+    title: 'Base Brain',
+    note: 'Shared versioned rules injected into every current and future agent: handoffs, waiting etiquette, queues and detailed image prompts.',
+  },
+  {
     key: 'prompt_template',
     title: 'Built-in prompt templates',
     note: 'The live system prompts used by company cycle calls.',
@@ -86,10 +91,13 @@ export default function PromptsPage() {
   const currentKey = selectedType && selectedId ? selectedType + ':' + selectedId : '';
 
   const templates = groups.prompt_template || [];
+  const baseBrain = groups.base_brain || [];
   const charter = groups.charter || [];
   const agentPrompts = groups.agent_system_prompt || [];
   const totals = data?.totals || { targets: 0, versions: 0 };
-  const overriddenCount = templates.filter((entry) => entry.overridden).length;
+  const baseBrainOverridden = baseBrain.some((entry) => entry.overridden);
+  const overriddenCount =
+    templates.filter((entry) => entry.overridden).length + (baseBrainOverridden ? 1 : 0);
   const deletedCount = charter.filter((entry) => entry.deleted).length;
   const agentPromptCount = agentPrompts.filter((entry) => entry.hasPrompt).length;
 
@@ -207,7 +215,9 @@ export default function PromptsPage() {
           (selected.label || TYPE_LABEL[type] || 'prompt') +
           '.' +
           (type === 'prompt_template'
-            ? ' New cycle calls will use this text.'
+            ? id === 'base_brain'
+              ? ' Every agent picks up the new Base Brain immediately.'
+              : ' New cycle calls will use this text.'
             : type === 'company_brief'
               ? ' The new brief is live in Settings.'
               : ''),
@@ -318,7 +328,11 @@ export default function PromptsPage() {
           <Stat
             label="Template overrides"
             value={String(overriddenCount)}
-            note={overriddenCount ? overriddenCount + ' of ' + templates.length + ' customized' : 'All using built-in defaults'}
+            note={
+              overriddenCount
+                ? overriddenCount + ' of ' + (templates.length + baseBrain.length) + ' customized'
+                : 'All using built-in defaults'
+            }
             tone={overriddenCount ? 'warn' : 'good'}
           />
           <Stat
@@ -401,7 +415,11 @@ export default function PromptsPage() {
                         <div>
                           <div className="prompts-title-line">
                             <h3>{selected.label || selected.targetId}</h3>
-                            <Badge tone="neutral">{TYPE_LABEL[selected.targetType] || selected.targetType}</Badge>
+                            <Badge tone="neutral">
+                              {selected.targetId === 'base_brain'
+                                ? 'Shared Base Brain'
+                                : TYPE_LABEL[selected.targetType] || selected.targetType}
+                            </Badge>
                             {selected.deleted ? <Badge tone="bad">deleted</Badge> : null}
                             {selected.overridden ? <Badge tone="warn">overridden</Badge> : null}
                             {selected.latestVersion && !selected.deleted ? (
@@ -410,7 +428,9 @@ export default function PromptsPage() {
                           </div>
                           <p className="prompts-sub">
                             {selected.targetType === 'prompt_template'
-                              ? 'Used by the next company cycle call of this kind. Saving stores an override; resetting removes it.'
+                              ? selected.targetId === 'base_brain'
+                                ? 'Injected into every current and future agent system prompt before its own instructions. Saving stores an override; resetting restores the built-in default.'
+                                : 'Used by the next company cycle call of this kind. Saving stores an override; resetting removes it.'
                               : selected.targetType === 'company_brief'
                                 ? 'The shared company description used across leader and agent context.'
                                 : selected.targetType === 'agent_system_prompt'
@@ -458,7 +478,9 @@ export default function PromptsPage() {
                             label="Current text"
                             hint={
                               selected.targetType === 'prompt_template'
-                                ? 'Saving changes the live prompt for future cycle calls and appends a version.'
+                                ? selected.targetId === 'base_brain'
+                                  ? 'Saving changes the shared Base Brain for every current and future agent and appends a version.'
+                                  : 'Saving changes the live prompt for future cycle calls and appends a version.'
                                 : 'Every save appends a numbered version. Earlier versions stay restorable.'
                             }
                           >
