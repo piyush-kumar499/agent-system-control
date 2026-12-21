@@ -404,7 +404,7 @@ export default function PromptsPage() {
                             <Badge tone="neutral">{TYPE_LABEL[selected.targetType] || selected.targetType}</Badge>
                             {selected.deleted ? <Badge tone="bad">deleted</Badge> : null}
                             {selected.overridden ? <Badge tone="warn">overridden</Badge> : null}
-                            {selected.latestVersion ? (
+                            {selected.latestVersion && !selected.deleted ? (
                               <Badge tone="good">v{selected.latestVersion} current</Badge>
                             ) : null}
                           </div>
@@ -528,6 +528,7 @@ export default function PromptsPage() {
                         <div className="prompts-versions">
                           {versionRows.map((version) => {
                             const active = version.id === versionId;
+                            const liveVersion = version.isCurrent && !selected.deleted;
                             return (
                               <button
                                 key={version.id}
@@ -539,8 +540,8 @@ export default function PromptsPage() {
                                 }}
                               >
                                 <span className="prompts-version-head">
-                                  <Badge tone={version.isCurrent ? 'good' : 'neutral'}>v{version.version}</Badge>
-                                  {version.isCurrent ? <Badge tone="good">current</Badge> : null}
+                                  <Badge tone={liveVersion ? 'good' : 'neutral'}>v{version.version}</Badge>
+                                  {liveVersion ? <Badge tone="good">current</Badge> : null}
                                   <span className="soft">{relativeTime(version.createdAt)}</span>
                                   <span className="soft">{version.actor || 'owner'}</span>
                                 </span>
@@ -581,7 +582,9 @@ export default function PromptsPage() {
                             <div className="prompts-preview-head">
                               <div className="prompts-title-line">
                                 <h3>Version {versionDetail.version}</h3>
-                                {versionDetail.isCurrent ? <Badge tone="good">current</Badge> : null}
+                                {versionDetail.isCurrent && !selected?.deleted ? (
+                                  <Badge tone="good">current</Badge>
+                                ) : null}
                                 <Badge tone="neutral">{versionDetail.label || versionDetail.targetId}</Badge>
                               </div>
                               <span className="soft">
@@ -602,7 +605,7 @@ export default function PromptsPage() {
                               </div>
                             ) : null}
                             <div className="prompts-preview-actions">
-                              {versionDetail.isCurrent ? (
+                              {versionDetail.isCurrent && !selected?.deleted ? (
                                 <span className="soft">This is already the current version.</span>
                               ) : (
                                 <>
