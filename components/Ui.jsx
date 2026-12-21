@@ -37,6 +37,32 @@ export function Card({ title, subtitle, actions, children, className = '' }) {
   );
 }
 
+/**
+ * A titled section whose body hides behind a chevron. `meta` renders inline
+ * next to the title so counts stay visible while the section is collapsed.
+ */
+export function Collapsible({ title, meta, hint, defaultOpen = false, children }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className={`collapse${open ? ' is-open' : ''}`}>
+      <h3 className="collapse-head">
+        <button
+          type="button"
+          className="collapse-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          <span className="chevron" aria-hidden="true" />
+          <span className="collapse-title">{title}</span>
+          {meta ? <span className="collapse-meta">{meta}</span> : null}
+        </button>
+        {hint ? <span className="collapse-hint">{hint}</span> : null}
+      </h3>
+      {open ? <div className="collapse-body">{children}</div> : null}
+    </section>
+  );
+}
+
 export function Stat({ label, value, note, tone }) {
   return (
     <div className="card stat-card">

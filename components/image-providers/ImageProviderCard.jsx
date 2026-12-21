@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Badge, Field, Notice, State, relativeTime } from '@/components/Ui';
+import { Badge, Collapsible, Field, Notice, State, relativeTime } from '@/components/Ui';
 import { company } from '@/lib/api';
 
 export const IMAGE_KINDS = [
@@ -42,13 +42,13 @@ function whenFuture(iso) {
 export default function ImageProviderCard({ provider, index, total, onChanged, onMove, onTest }) {
   const [keyDraft, setKeyDraft] = useState({ label: '', key: '' });
   const [modelDraft, setModelDraft] = useState({ modelId: '', label: '', isPaid: false });
-  const [fetched, setFetched] = useState([]);
+  const [fetched, setFetched] = useState(null);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    setFetched([]);
+    setFetched(null);
     setError(null);
     setMessage(null);
   }, [provider.id]);
@@ -70,9 +70,11 @@ export default function ImageProviderCard({ provider, index, total, onChanged, o
 
   const cloudflare = provider.kind === 'cloudflare';
 
+  /** List the live catalogue only. Nothing is stored until a row is clicked. */
   const fetchModels = () =>
     act('fetch', async () => {
       const result = await company.fetchImageModels({
+        providerId: provider.id,
         accountId: provider.accountId,
         baseUrl: provider.baseUrl,
         apiKey: keyDraft.key,
@@ -89,6 +91,10 @@ export default function ImageProviderCard({ provider, index, total, onChanged, o
       setModelDraft({ modelId: '', label: '', isPaid: false });
       return `${modelId} added`;
     });
+
+  const pendingFetched = (fetched || []).filter(
+    (entry) => !provider.models.some((model) => model.modelId === entry.modelId),
+  );
 
   return (
     <div className="card" style={{ marginBottom: 16 }}>
@@ -165,9 +171,7 @@ export default function ImageProviderCard({ provider, index, total, onChanged, o
             type="button"
             className="btn btn-quiet btn-sm"
             disabled={busy === 'delete'}
-            onClick={() =>
-              act('delete', () => company.deleteImageProvider(provider.id).then(() => 'Provider removed'))
-            }
+            onClick={() => act('delete', () => company.deleteImageProvider(provider.id).then(() => 'Provider removed'))}
           >
             Remove
           </button>
@@ -175,264 +179,281 @@ export default function ImageProviderCard({ provider, index, total, onChanged, o
       </div>
 
       <div className="card-body">
-        <h4 style={{ fontSize: 12.5, margin: '0 0 6px' }}>Keys ({provider.keys.length})</h4>
-        {provider.keys.length ? (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Label</th>
-                  <th>Status</th>
-                  <th>Last used</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {provider.keys.map((key) => (
-                  <tr key={key.id}>
-                    <td>{key.label || 'key'}</td>
-                    <td>
-                      {key.coolingDown ? (
-                        <Badge tone="warn">cooldown {whenFuture(key.cooldownUntil)}</Badge>
-                      ) : (
-                        <Badge tone="good">ready</Badge>
-                      )}
-                      {key.lastError ? (
-                        <small className="soft" style={{ display: 'block', marginTop: 3 }} title={key.lastError}>
-                          {String(key.lastError).slice(0, 70)}
-                        </small>
-                      ) : null}
-                    </td>
-                    <td className="soft">{key.lastUsedAt ? relativeTime(key.lastUsedAt) : '—'}</td>
-                    <td>
+        <Collapsible
+          title="API keys"
+          meta={`${provider.keys.length}`}
+          hint={provider.keys.length ? `${provider.keys.filter((k) => !k.coolingDown).length} ready` : 'none yet'}
+          defaultOpen={!provider.keys.length}
+        >
+          {provider.keys.length ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Label</th>
+                    <th>Status</th>
+                    <th>Last used</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {provider.keys.map((key) => (
+                    <tr key={key.id}>
+                      <td>{key.label || 'key'}</td>
+                      <td>
+                        {key.coolingDown ? (
+                          <Badge tone="warn">cooldown {whenFuture(key.cooldownUntil)}</Badge>
+                        ) : (
+                          <Badge tone="good">ready</Badge>
+                        )}
+                        {key.lastError ? (
+                          <small className="soft" style={{ display: 'block', marginTop: 3 }} title={key.lastError}>
+                            {String(key.lastError).slice(0, 70)}
+                          </small>
+                        ) : null}
+                      </td>
+                      <td className="soft">{key.lastUsedAt ? relativeTime(key.lastUsedAt) : '—'}</td>
+                      <td>
+                        <span className="row-actions">
+                          <button
+                            type="button"
+                            className="btn btn-quiet btn-sm"
+                            onClick={() =>
+                              act(`reset-${key.id}`, () =>
+                                company.resetImageKey(provider.id, key.id).then(() => 'Key reset'),
+                              )
+                            }
+                          >
+                            Reset
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-quiet btn-sm"
+                            onClick={() =>
+                              act(`del-${key.id}`, () =>
+                                company.deleteImageKey(provider.id, key.id).then(() => 'Key removed'),
+                              )
+                            }
+                          >
+                            Remove
+                          </button>
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="soft" style={{ fontSize: 12.5 }}>No keys yet — image requests will skip this provider.</p>
+          )}
+
+          <div className="inline-form" style={{ marginTop: 10 }}>
+            <Field label="Label">
+              <input
+                value={keyDraft.label}
+                onChange={(e) => setKeyDraft({ ...keyDraft, label: e.target.value })}
+                placeholder="primary"
+              />
+            </Field>
+            <Field label="API key">
+              <input
+                type="password"
+                value={keyDraft.key}
+                onChange={(e) => setKeyDraft({ ...keyDraft, key: e.target.value })}
+                placeholder={cloudflare ? 'Cloudflare API token' : 'sk-…'}
+                autoComplete="off"
+              />
+            </Field>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!keyDraft.key || busy === 'key'}
+              onClick={() =>
+                act('key', async () => {
+                  await company.addImageKey(provider.id, keyDraft);
+                  setKeyDraft({ label: '', key: '' });
+                  return 'Key added';
+                })
+              }
+            >
+              {busy === 'key' ? 'Adding…' : 'Add key'}
+            </button>
+          </div>
+        </Collapsible>
+
+        <Collapsible
+          title="Models"
+          meta={`${provider.models.length}`}
+          hint="fallback order: providers → models → keys"
+          defaultOpen={!provider.models.length}
+        >
+          {/* Manual entry sits first so it is always reachable. */}
+          <div className="inline-form" style={{ marginBottom: 12 }}>
+            <Field label="Model id" hint={cloudflare ? 'cf/… is normalized to @cf/…' : undefined}>
+              <input
+                value={modelDraft.modelId}
+                onChange={(e) => setModelDraft({ ...modelDraft, modelId: e.target.value })}
+                placeholder={cloudflare ? '@cf/black-forest-labs/flux-1-schnell' : 'gpt-image-1'}
+              />
+            </Field>
+            <Field label="Label (optional)">
+              <input
+                value={modelDraft.label}
+                onChange={(e) => setModelDraft({ ...modelDraft, label: e.target.value })}
+                placeholder="FLUX schnell"
+              />
+            </Field>
+            <label className="inline-check" style={{ alignSelf: 'end', marginBottom: 6 }}>
+              <input
+                type="checkbox"
+                checked={modelDraft.isPaid}
+                onChange={(e) => setModelDraft({ ...modelDraft, isPaid: e.target.checked })}
+              />
+              <span>Paid</span>
+            </label>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!modelDraft.modelId || busy.startsWith('add-')}
+              onClick={() =>
+                addModel(
+                  cloudflare ? normalizeCloudflare(modelDraft.modelId) : modelDraft.modelId.trim(),
+                  modelDraft.label,
+                )
+              }
+            >
+              Add model
+            </button>
+            {cloudflare ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy === 'fetch'}
+                title="List this provider's models using its stored key. Nothing is saved until you pick one."
+                onClick={fetchModels}
+              >
+                {busy === 'fetch' ? 'Fetching…' : 'Fetch models'}
+              </button>
+            ) : null}
+          </div>
+
+          {fetched !== null ? (
+            <div style={{ marginBottom: 12 }}>
+              <p className="soft" style={{ fontSize: 12, margin: '0 0 5px' }}>
+                Fetched from Cloudflare ({pendingFetched.length} available
+                {fetched.length !== pendingFetched.length ? `, ${fetched.length - pendingFetched.length} already added` : ''}
+                ) — click one to add it.
+              </p>
+              {pendingFetched.length ? (
+                <div className="fetch-list">
+                  {pendingFetched.slice(0, 40).map((entry) => (
+                    <div key={entry.modelId} className="fetch-row">
+                      <span className="fetch-row-name">
+                        <strong>{entry.modelId.replace('@cf/', '')}</strong>
+                        {entry.label && entry.label !== entry.modelId ? <small>{entry.label}</small> : null}
+                      </span>
                       <span className="row-actions">
                         <button
                           type="button"
                           className="btn btn-quiet btn-sm"
-                          onClick={() =>
-                            act(`reset-${key.id}`, () =>
-                              company.resetImageKey(provider.id, key.id).then(() => 'Key reset'),
-                            )
-                          }
+                          disabled={busy === `add-${entry.modelId}`}
+                          onClick={() => addModel(entry.modelId, entry.label, 'fetched')}
                         >
-                          Reset
+                          {busy === `add-${entry.modelId}` ? 'Adding…' : '+ Add'}
                         </button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="soft" style={{ fontSize: 12, margin: 0 }}>Every fetched model is already added.</p>
+              )}
+            </div>
+          ) : null}
+
+          {provider.models.length ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Model</th>
+                    <th>Billing</th>
+                    <th>Source</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {provider.models.map((model) => (
+                    <tr key={model.id}>
+                      <td>
+                        <strong className="mono" style={{ fontSize: 12 }}>{model.modelId}</strong>
+                        {model.label && model.label !== model.modelId ? (
+                          <small className="soft" style={{ display: 'block' }}>{model.label}</small>
+                        ) : null}
+                      </td>
+                      <td>
+                        <label className="inline-check" title="Mark this image model as paid">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(model.isPaid)}
+                            onChange={(e) =>
+                              act(`paid-${model.id}`, () =>
+                                company
+                                  .updateImageModel(provider.id, model.id, { isPaid: e.target.checked })
+                                  .then(() => (e.target.checked ? 'Marked paid' : 'Marked free')),
+                              )
+                            }
+                          />
+                          <span>{model.isPaid ? 'Paid' : 'Free'}</span>
+                        </label>
+                      </td>
+                      <td className="soft">{model.source}</td>
+                      <td>
                         <button
                           type="button"
                           className="btn btn-quiet btn-sm"
                           onClick={() =>
-                            act(`del-${key.id}`, () =>
-                              company.deleteImageKey(provider.id, key.id).then(() => 'Key removed'),
+                            act(`m-${model.id}`, () =>
+                              company.deleteImageModel(provider.id, model.id).then(() => 'Model removed'),
                             )
                           }
                         >
                           Remove
                         </button>
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="soft" style={{ fontSize: 12.5 }}>No keys yet — image requests will skip this provider.</p>
-        )}
-
-        <div className="inline-form" style={{ marginTop: 10 }}>
-          <Field label="Label">
-            <input
-              value={keyDraft.label}
-              onChange={(e) => setKeyDraft({ ...keyDraft, label: e.target.value })}
-              placeholder="primary"
-            />
-          </Field>
-          <Field label="API key">
-            <input
-              type="password"
-              value={keyDraft.key}
-              onChange={(e) => setKeyDraft({ ...keyDraft, key: e.target.value })}
-              placeholder={cloudflare ? 'Cloudflare API token' : 'sk-…'}
-              autoComplete="off"
-            />
-          </Field>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={!keyDraft.key || busy === 'key'}
-            onClick={() =>
-              act('key', async () => {
-                await company.addImageKey(provider.id, keyDraft);
-                setKeyDraft({ label: '', key: '' });
-                return 'Key added';
-              })
-            }
-          >
-            {busy === 'key' ? 'Adding…' : 'Add key'}
-          </button>
-        </div>
-
-        <hr className="divider" />
-
-        <h4 style={{ fontSize: 12.5, margin: '0 0 6px' }}>
-          Models ({provider.models.length})
-          <span className="soft" style={{ fontWeight: 400, marginLeft: 8 }}>
-            fallback order: providers → models → keys
-          </span>
-        </h4>
-        {provider.models.length ? (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Model</th>
-                  <th>Billing</th>
-                  <th>Source</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {provider.models.map((model) => (
-                  <tr key={model.id}>
-                    <td>
-                      <strong className="mono" style={{ fontSize: 12 }}>{model.modelId}</strong>
-                      {model.label && model.label !== model.modelId ? (
-                        <small className="soft" style={{ display: 'block' }}>{model.label}</small>
-                      ) : null}
-                    </td>
-                    <td>
-                      <label className="inline-check" title="Mark this image model as paid">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(model.isPaid)}
-                          onChange={(e) =>
-                            act(`paid-${model.id}`, () =>
-                              company
-                                .updateImageModel(provider.id, model.id, { isPaid: e.target.checked })
-                                .then(() => (e.target.checked ? 'Marked paid' : 'Marked free')),
-                            )
-                          }
-                        />
-                        <span>{model.isPaid ? 'Paid' : 'Free'}</span>
-                      </label>
-                    </td>
-                    <td className="soft">{model.source}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-quiet btn-sm"
-                        onClick={() =>
-                          act(`m-${model.id}`, () =>
-                            company.deleteImageModel(provider.id, model.id).then(() => 'Model removed'),
-                          )
-                        }
-                      >
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="soft" style={{ fontSize: 12.5 }}>No models yet. Add a preset, fetch the catalogue, or type an id.</p>
-        )}
-
-        <div className="inline-form" style={{ marginTop: 10 }}>
-          <Field label="Model id" hint={cloudflare ? 'cf/… is normalized to @cf/…' : undefined}>
-            <input
-              value={modelDraft.modelId}
-              onChange={(e) => setModelDraft({ ...modelDraft, modelId: e.target.value })}
-              placeholder={cloudflare ? '@cf/black-forest-labs/flux-1-schnell' : 'gpt-image-1'}
-            />
-          </Field>
-          <Field label="Label (optional)">
-            <input
-              value={modelDraft.label}
-              onChange={(e) => setModelDraft({ ...modelDraft, label: e.target.value })}
-              placeholder="FLUX schnell"
-            />
-          </Field>
-          <label className="inline-check" style={{ alignSelf: 'end', marginBottom: 6 }}>
-            <input
-              type="checkbox"
-              checked={modelDraft.isPaid}
-              onChange={(e) => setModelDraft({ ...modelDraft, isPaid: e.target.checked })}
-            />
-            <span>Paid</span>
-          </label>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={!modelDraft.modelId || busy.startsWith('add-')}
-            onClick={() =>
-              addModel(
-                cloudflare ? normalizeCloudflare(modelDraft.modelId) : modelDraft.modelId.trim(),
-                modelDraft.label,
-              )
-            }
-          >
-            Add model
-          </button>
-          {cloudflare ? (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={busy === 'fetch' || !keyDraft.key}
-              onClick={fetchModels}
-            >
-              {busy === 'fetch' ? 'Fetching…' : 'Fetch models'}
-            </button>
-          ) : null}
-        </div>
-
-        {cloudflare ? (
-          <div style={{ marginTop: 8 }}>
-            <p className="soft" style={{ fontSize: 12, margin: '0 0 5px' }}>Presets</p>
-            <div className="row-actions">
-              {CLOUDFLARE_PRESETS.filter(
-                (preset) => !provider.models.some((model) => model.modelId === preset.modelId),
-              ).map((preset) => (
-                <button
-                  key={preset.modelId}
-                  type="button"
-                  className="btn btn-quiet btn-sm"
-                  disabled={busy === `add-${preset.modelId}`}
-                  onClick={() => addModel(preset.modelId, preset.label, 'preset')}
-                >
-                  + {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        {fetched.length ? (
-          <State>
-            <div style={{ marginTop: 8 }}>
-              <p className="soft" style={{ fontSize: 12, margin: '0 0 5px' }}>
-                Fetched from Cloudflare ({fetched.length})
-              </p>
-              <div className="row-actions">
-                {fetched
-                  .filter((entry) => !provider.models.some((model) => model.modelId === entry.modelId))
-                  .slice(0, 24)
-                  .map((entry) => (
-                    <button
-                      key={entry.modelId}
-                      type="button"
-                      className="btn btn-quiet btn-sm"
-                      disabled={busy === `add-${entry.modelId}`}
-                      onClick={() => addModel(entry.modelId, entry.label, 'fetched')}
-                    >
-                      + {entry.modelId.replace('@cf/', '')}
-                    </button>
+                      </td>
+                    </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="soft" style={{ fontSize: 12.5 }}>
+              No models yet. Type an id above, fetch the catalogue, or use a preset.
+            </p>
+          )}
+
+          {cloudflare ? (
+            <div style={{ marginTop: 10 }}>
+              <p className="soft" style={{ fontSize: 12, margin: '0 0 5px' }}>Presets</p>
+              <div className="row-actions">
+                {CLOUDFLARE_PRESETS.filter(
+                  (preset) => !provider.models.some((model) => model.modelId === preset.modelId),
+                ).map((preset) => (
+                  <button
+                    key={preset.modelId}
+                    type="button"
+                    className="btn btn-quiet btn-sm"
+                    disabled={busy === `add-${preset.modelId}`}
+                    onClick={() => addModel(preset.modelId, preset.label, 'preset')}
+                  >
+                    + {preset.label}
+                  </button>
+                ))}
               </div>
             </div>
-          </State>
-        ) : null}
+          ) : null}
+        </Collapsible>
 
         <Notice tone="ok">{message}</Notice>
         <Notice tone="bad">{error}</Notice>

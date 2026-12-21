@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
 import LeaderKeysModal from '@/components/LeaderKeysModal';
 import TestProviderModal from '@/components/TestProviderModal';
+import AddProviderModal from '@/components/AddProviderModal';
 import ImageProvidersTab from '@/components/image-providers/ImageProvidersTab';
 import TestImageProviderModal from '@/components/image-providers/TestImageProviderModal';
-import { Badge, Card, Field, Notice, Page, State, money, relativeTime, useApi } from '@/components/Ui';
+import { Badge, Card, Collapsible, Field, Notice, Page, State, money, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
 const KINDS = [
@@ -72,6 +73,7 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [catalogue, setCatalogue] = useState(null);
   const chatModels = (provider.models || []).filter(isChatModel);
   const evaluatedCount = chatModels.filter((model) => model.evaluation).length;
 
@@ -90,6 +92,10 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
   useEffect(() => {
     setConfirmDelete(false);
   }, [provider.id]);
+
+  useEffect(() => {
+    setCatalogue(null);
+  }, [provider.id, provider.paidEnabled]);
 
   const capKey = (keyId) => (cap?.keys || []).find((key) => key.id === keyId);
   const capUsed = cap ? cap.used : 0;
@@ -110,6 +116,38 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
       setBusy('');
     }
   };
+
+  /** Read the live catalogue with the stored key. Nothing is written. */
+  const fetchModels = () =>
+    act('fetch', async () => {
+      const result = await company.fetchProviderModels(provider.id);
+      const models = Array.isArray(result?.models) ? result.models : [];
+      setCatalogue(models);
+      if (!models.length) throw new Error('This provider returned no models');
+      const hidden = Number(result?.paidHidden || 0);
+      return `Found ${models.length} model${models.length === 1 ? '' : 's'}${hidden ? ` (${hidden} paid hidden)` : ''}`;
+    });
+
+  /** Add one catalogue row the user clicked. */
+  const addFetched = (model) =>
+    act(`add-${model.modelId}`, async () => {
+      await company.createModel({
+        providerId: provider.id,
+        modelId: model.modelId,
+        label: model.label || model.modelId,
+        inputUsdPerMtok: model.inputUsdPerMtok ?? '',
+        outputUsdPerMtok: model.outputUsdPerMtok ?? '',
+        isPaid: Boolean(model.isPaid),
+      });
+      setCatalogue((current) =>
+        (current || []).map((entry) => (entry.modelId === model.modelId ? { ...entry, stored: true } : entry)),
+      );
+      return `${model.modelId} added`;
+    });
+
+  const pendingFetched = (catalogue || []).filter(
+    (model) => !model.stored && !provider.models.some((row) => row.modelId === model.modelId),
+  );
 
   return (
     <Card
@@ -154,16 +192,11 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            disabled={busy === 'sync'}
-            onClick={() =>
-              act('sync', async () => {
-                const result = await company.syncModels(provider.id);
-                const hidden = Number(result.hiddenPaid || 0);
-                return `Synced ${result.synced} models${hidden ? ` (${hidden} paid hidden)` : ''}`;
-              })
-            }
+            disabled={busy === 'fetch'}
+            title="List this provider's live models. Nothing is saved until you pick one."
+            onClick={fetchModels}
           >
-            {busy === 'sync' ? 'Syncing…' : 'Fetch models'}
+            {busy === 'fetch' ? 'Fetching…' : 'Fetch models'}
           </button>
           <button
             type="button"
@@ -333,7 +366,11 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
       </div>
 
       {/* Keys */}
-      <h3 style={{ fontSize: 13, margin: '0 0 8px', letterSpacing: '-0.01em' }}>API keys</h3>
+      <Collapsible
+        title="API keys"
+        meta={`${provider.keys.length}`}
+        hint={provider.keys.length ? `${provider.keys.filter((k) => k.status === 'active').length} active` : 'none yet'}
+      >
       {provider.keys.length ? (
         <div className="table-wrap">
           <table>
@@ -482,18 +519,94 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
           {busy === 'key' ? 'Adding…' : 'Add key'}
         </button>
       </div>
-
-      <hr className="divider" />
+      </Collapsible>
 
       {/* Models */}
-      <h3 style={{ fontSize: 13, margin: '0 0 8px', letterSpacing: '-0.01em' }}>
-        Models ({provider.models.length})
-        {provider.hiddenPaidModels ? (
-          <span className="soft" style={{ fontWeight: 400, marginLeft: 8 }}>
-            {provider.hiddenPaidModels} paid hidden — turn on Paid to reveal
-          </span>
-        ) : null}
-      </h3>
+      <Collapsible
+        title="Models"
+        meta={`${provider.models.length}`}
+        defaultOpen={!provider.models.length}
+        hint={
+          provider.hiddenPaidModels
+            ? `${provider.hiddenPaidModels} paid hidden — turn on Paid to reveal`
+            : 'manual add, fetch or remove'
+        }
+      >
+      <div className="inline-form" style={{ marginBottom: 12 }}>
+        <Field label="Model id">
+          <input
+            value={modelDraft.modelId}
+            onChange={(e) => setModelDraft({ ...modelDraft, modelId: e.target.value })}
+            placeholder="gpt-4o-mini"
+          />
+        </Field>
+        <Field label="Input $/1M">
+          <input
+            value={modelDraft.inputUsdPerMtok}
+            onChange={(e) => setModelDraft({ ...modelDraft, inputUsdPerMtok: e.target.value })}
+            placeholder="0.15"
+          />
+        </Field>
+        <Field label="Output $/1M">
+          <input
+            value={modelDraft.outputUsdPerMtok}
+            onChange={(e) => setModelDraft({ ...modelDraft, outputUsdPerMtok: e.target.value })}
+            placeholder="0.60"
+          />
+        </Field>
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={!modelDraft.modelId || busy === 'model'}
+          onClick={() =>
+            act('model', async () => {
+              await company.createModel({ providerId: provider.id, ...modelDraft });
+              setModelDraft({ modelId: '', inputUsdPerMtok: '', outputUsdPerMtok: '' });
+              return 'Model added';
+            })
+          }
+        >
+          {busy === 'model' ? 'Adding…' : 'Add model'}
+        </button>
+      </div>
+
+      {catalogue !== null ? (
+        <div style={{ marginBottom: 12 }}>
+          <p className="soft" style={{ fontSize: 12, margin: '0 0 5px' }}>
+            Fetched from the provider ({pendingFetched.length} available
+            {catalogue.length !== pendingFetched.length ? `, ${catalogue.length - pendingFetched.length} already added` : ''}
+            ) — click one to add it.
+          </p>
+          {pendingFetched.length ? (
+            <div className="fetch-list">
+              {pendingFetched.map((model) => (
+                <div key={model.modelId} className="fetch-row">
+                  <span className="fetch-row-name">
+                    <strong>{model.modelId}</strong>
+                    {model.label && model.label !== model.modelId ? <small>{model.label}</small> : null}
+                  </span>
+                  <span className="row-actions">
+                    <Badge tone={model.isPaid ? 'warn' : 'good'}>{model.isPaid ? 'Paid' : 'Free'}</Badge>
+                    <button
+                      type="button"
+                      className="btn btn-quiet btn-sm"
+                      disabled={busy === `add-${model.modelId}`}
+                      onClick={() => addFetched(model)}
+                    >
+                      {busy === `add-${model.modelId}` ? 'Adding…' : '+ Add'}
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="soft" style={{ fontSize: 12, margin: 0 }}>
+              Every fetched model is already added.
+            </p>
+          )}
+        </div>
+      ) : null}
+
       {provider.models.length ? (
         <div className="table-wrap">
           <table>
@@ -554,9 +667,10 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
         <p className="soft" style={{ fontSize: 12.5 }}>
           {provider.hiddenPaidModels
             ? `All ${provider.hiddenPaidModels} registered model${provider.hiddenPaidModels === 1 ? ' is' : 's are'} paid and hidden. Turn on Paid to show them, or fetch models for free ones.`
-            : 'No models registered. Use “Fetch models” or add one by hand below.'}
+            : 'No models registered yet. Add one by hand above or use “Fetch models”.'}
         </p>
       )}
+      </Collapsible>
 
       {/* Model quality — deterministic benchmarks run by the two sub-managers */}
       <h3 style={{ fontSize: 13, margin: '14px 0 8px', letterSpacing: '-0.01em' }}>
@@ -718,9 +832,7 @@ export default function ProvidersPage() {
   const capacity = useApi(() => company.capacity(), []);
   const people = useApi(() => company.people(), []);
   const assignments = useApi(() => company.modelAssignments('?limit=12'), []);
-  const [draft, setDraft] = useState({ name: '', kind: 'openai', baseUrl: '', notes: '' });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [addOpen, setAddOpen] = useState(false);
   const [leaderOpen, setLeaderOpen] = useState(false);
   const [testTarget, setTestTarget] = useState(null);
   const [assignBusy, setAssignBusy] = useState(false);
@@ -757,20 +869,6 @@ export default function ProvidersPage() {
     () => (providers.data || []).reduce((sum, p) => sum + p.models.length, 0),
     [providers.data],
   );
-
-  const create = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await company.createProvider(draft);
-      setDraft({ name: '', kind: 'openai', baseUrl: '', notes: '' });
-      await refresh();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <Shell pathname="/providers">
@@ -897,38 +995,28 @@ export default function ProvidersPage() {
           )}
         </Card>
 
-        <Card title="Add a provider" subtitle="Name it whatever the vendor is called.">
-          <div className="form-grid">
-            <Field label="Name">
-              <input
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                placeholder="OpenRouter, Groq, DeepSeek, tokenrouter…"
-              />
-            </Field>
-            <Field label="Type">
-              <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
-                {KINDS.map((k) => (
-                  <option key={k.value} value={k.value}>
-                    {k.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Base URL" hint="Ends at /v1 for OpenAI-compatible providers.">
-              <input
-                value={draft.baseUrl}
-                onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
-                placeholder="https://openrouter.ai/api/v1"
-              />
-            </Field>
-          </div>
-          <div className="row-actions">
-            <button type="button" className="btn" onClick={create} disabled={!draft.name || busy}>
-              {busy ? 'Adding…' : 'Add provider'}
-            </button>
-            {error ? <small className="error">{error}</small> : null}
-          </div>
+        <Card
+          title="Chat providers"
+          subtitle="Each provider keeps its own kind, base URL, keys and models."
+          actions={
+            <span className="row-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setTestTarget({ kind: 'openai', baseUrl: '' })}
+              >
+                Test provider
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setAddOpen(true)}>
+                + Add provider
+              </button>
+            </span>
+          }
+        >
+          <p className="soft" style={{ fontSize: 12.5, margin: 0 }}>
+            Use <strong>Fetch models</strong> on a card to list what the provider actually serves — nothing is stored
+            until you click a model to add it.
+          </p>
         </Card>
 
         <State loading={providers.loading} error={providers.error} onRetry={providers.reload}>
@@ -943,13 +1031,14 @@ export default function ProvidersPage() {
               />
             ))
           ) : (
-            <div className="empty">No providers yet. Add the first one above.</div>
+            <div className="empty">No providers yet. Use “Add provider” to create the first one.</div>
           )}
         </State>
           </>
         ) : null}
       </Page>
       <LeaderKeysModal open={leaderOpen} onClose={() => setLeaderOpen(false)} />
+      <AddProviderModal open={addOpen} onClose={() => setAddOpen(false)} onCreated={refresh} />
       <TestProviderModal open={Boolean(testTarget)} initial={testTarget} onClose={() => setTestTarget(null)} />
       <TestImageProviderModal open={Boolean(imageTest)} initial={imageTest} onClose={() => setImageTest(null)} />
     </Shell>

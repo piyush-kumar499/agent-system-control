@@ -480,6 +480,62 @@ button { cursor: pointer; }
 .field small { color: var(--ui-soft); font-size: 11.5px; line-height: 1.45; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px 16px; }
 
+/* ── Collapsible sections ──────────────────────────────────────────────── */
+
+.collapse { border-top: 1px solid var(--ui-line); margin-top: 14px; }
+.collapse:first-child { border-top: 0; margin-top: 0; }
+.collapse-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0; padding: 0; font-size: 13px; letter-spacing: -0.01em;
+}
+.collapse-toggle {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: transparent; border: 0; padding: 11px 2px; margin: 0;
+  color: var(--ui-ink); font: inherit; font-size: 13px; font-weight: 650;
+  cursor: pointer; user-select: none; border-radius: 8px;
+}
+.collapse-toggle:hover { color: var(--ui-brand); }
+.collapse-toggle:focus-visible { outline: 2px solid var(--ui-brand); outline-offset: 2px; }
+.collapse-toggle .chevron {
+  width: 14px; height: 14px; flex: none;
+  background: currentColor; color: var(--ui-soft);
+  transition: transform .16s ease;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M6 3.5 10.5 8 6 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M6 3.5 10.5 8 6 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / contain no-repeat;
+}
+.collapse.is-open > .collapse-head .chevron { transform: rotate(90deg); color: var(--ui-brand); }
+.collapse-title { line-height: 1.2; }
+.collapse-meta {
+  font-weight: 500; font-size: 11.5px; color: var(--ui-soft);
+  background: rgba(15, 23, 42, 0.045); border-radius: 999px; padding: 2px 8px;
+}
+.collapse-hint { font-size: 11.5px; color: var(--ui-soft); font-weight: 500; }
+.collapse-body { padding: 2px 0 14px; }
+.collapse-body > :last-child { margin-bottom: 0; }
+
+/* Fetched-catalogue list: read-only until a row is picked */
+.fetch-list {
+  margin-top: 10px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-sm);
+  background: #fbfbfd; max-height: 264px; overflow-y: auto;
+}
+.fetch-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 12px; border-bottom: 1px solid var(--ui-line);
+}
+.fetch-row:last-child { border-bottom: 0; }
+.fetch-row-name { min-width: 0; }
+.fetch-row-name strong {
+  display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px; color: var(--ui-ink); overflow-wrap: anywhere;
+}
+.fetch-row-name small { color: var(--ui-soft); font-size: 11px; }
+.fetch-row .row-actions { flex: none; }
+
+@media (max-width: 620px) {
+  .collapse-head { flex-wrap: wrap; }
+  .collapse-hint { padding-bottom: 8px; }
+}
+
 /* ── Tables ────────────────────────────────────────────────────────────── */
 
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: var(--ui-radius); }
