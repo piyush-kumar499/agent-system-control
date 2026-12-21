@@ -966,11 +966,6 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
           </Collapsible>
         </div>
 
-        <div className="prov-alt-add">
-          <span className="prov-mini-label">Add model</span>
-          {manualModelForm('quality-manual')}
-        </div>
-
         <Notice tone="ok">{message}</Notice>
         <Notice tone="bad">{error}</Notice>
       </div>
