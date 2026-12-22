@@ -36,6 +36,7 @@ const NAV_ITEMS = [
     items: [
       { section: 'Leadership', href: '/ceo', label: 'CEO', icon: 'crown' },
       { href: '/manager', label: 'Manager', icon: 'users' },
+      { href: '/responsibilities', label: 'Responsibilities', icon: 'check' },
       { href: '/reports', label: 'Daily report', icon: 'calendar' },
       { section: 'People', href: '/agents', label: 'Agents', icon: 'user' },
       { href: '/teams', label: 'Teams', icon: 'layers' },

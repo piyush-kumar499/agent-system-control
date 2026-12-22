@@ -13,6 +13,10 @@ import { company } from '@/lib/api';
  * escalations, providers, models, alerts, activity and the audit log.
  * Results are grouped by source with a snippet and a link to the page that
  * owns the record. Matching treats LIKE wildcards (% and _) literally.
+ *
+ * A query starting with `@` is a live mention search: it searches agents
+ * only (name, username, title and subject) and never falls back to other
+ * record types.
  */
 
 const LIMITS = [5, 10, 20];
@@ -28,10 +32,20 @@ export default function SearchPage() {
   const [nonce, setNonce] = useState(0);
 
   const trimmed = query.trim();
+  const mention = trimmed.startsWith('@');
+  const mentionTerm = mention ? trimmed.slice(1).trim() : '';
+  const canSearch = mention ? mentionTerm.length >= 1 : trimmed.length >= 2;
   const typesKey = types.join(',');
 
   useEffect(() => {
-    if (trimmed.length < 2) {
+    if (!mention) return;
+    setTypes([]);
+    setData(null);
+    setAvailable([{ type: 'agent', label: 'Agents' }]);
+  }, [mention]);
+
+  useEffect(() => {
+    if (!canSearch) {
       setData(null);
       setLoading(false);
       setError('');
@@ -42,7 +56,10 @@ export default function SearchPage() {
       setLoading(true);
       setError('');
       try {
-        const result = await company.search(trimmed, { limit, types: typesKey });
+        const result = await company.search(mention ? `@${mentionTerm}` : trimmed, {
+          limit,
+          types: mention ? '' : typesKey,
+        });
         if (!alive) return;
         setData(result);
         if (Array.isArray(result?.available) && result.available.length) {
@@ -60,7 +77,7 @@ export default function SearchPage() {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [trimmed, typesKey, limit, nonce]);
+  }, [canSearch, mention, mentionTerm, trimmed, typesKey, limit, nonce]);
 
   const toggleType = (key) => {
     setTypes((current) =>
@@ -68,31 +85,41 @@ export default function SearchPage() {
     );
   };
 
+  const clearAll = () => {
+    setQuery('');
+    setData(null);
+    setAvailable([]);
+    setTypes([]);
+  };
+
   const groups = data?.groups || [];
   const total = data?.total || 0;
-  const canSearch = trimmed.length >= 2;
+  const mentionMode = Boolean(data?.mention || mention);
 
   const summary = useMemo(() => {
     if (!canSearch) return '';
-    if (loading && !data) return 'Searching…';
+    if (loading && !data) return mention ? `Searching agents for @${mentionTerm}\u2026` : 'Searching\u2026';
     if (!data) return '';
+    if (mentionMode) {
+      return `${total} agent${total === 1 ? '' : 's'} matching @${data.query || mentionTerm}`;
+    }
     const groupCount = groups.length;
-    return `${total} result${total === 1 ? '' : 's'} across ${groupCount} source${groupCount === 1 ? '' : 's'} for “${data.query || trimmed}”`;
-  }, [canSearch, loading, data, groups.length, total, trimmed]);
+    return `${total} result${total === 1 ? '' : 's'} across ${groupCount} source${groupCount === 1 ? '' : 's'} for "${data.query || trimmed}"`;
+  }, [canSearch, loading, data, mention, mentionTerm, mentionMode, groups.length, total, trimmed]);
 
   return (
     <Shell pathname="/search">
       <Page
         eyebrow="Setup"
         title="Global search"
-        subtitle="Find any agent, record or event the company has produced — grouped by source, with a snippet and a link straight to it."
+        subtitle="Find any agent, record or event the company has produced - grouped by source, with a snippet and a link straight to it. Start with @ to search agents only."
       >
         <Card className="search-card">
           <form
             className="search-bar"
             onSubmit={(event) => {
               event.preventDefault();
-              if (trimmed.length >= 2) setNonce((value) => value + 1);
+              if (canSearch) setNonce((value) => value + 1);
             }}
           >
             <input
@@ -100,7 +127,7 @@ export default function SearchPage() {
               className="search-input"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search agents, @usernames, blogs, courses, messages, escalations, providers, audit actions…"
+              placeholder="Search agents, @usernames, blogs, courses, messages, escalations, providers, audit actions..."
               aria-label="Global search query"
               autoFocus
             />
@@ -115,20 +142,20 @@ export default function SearchPage() {
               </select>
             </label>
             {query ? (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setQuery('');
-                  setData(null);
-                }}
-              >
+              <button type="button" className="btn btn-ghost btn-sm" onClick={clearAll}>
                 Clear
               </button>
             ) : null}
           </form>
 
-          {available.length ? (
+          {mention && canSearch ? (
+            <Notice>
+              Mention search: looking up agents only for @{mentionTerm}. Remove @ to search every
+              company record.
+            </Notice>
+          ) : null}
+
+          {!mention && available.length ? (
             <div className="search-chips" role="group" aria-label="Filter by source">
               <button
                 type="button"
@@ -155,11 +182,15 @@ export default function SearchPage() {
 
         {!canSearch ? (
           <div className="empty search-hint">
-            <strong>Type at least two characters to search.</strong>
+            <strong>
+              {trimmed === '@' || mention
+                ? 'Type an agent name or username after @.'
+                : 'Type at least two characters to search.'}
+            </strong>
             <small>
-              Try an agent name or @username, a blog title, a course subject, a phrase from a company
-              message, an escalation question, a provider or model id, or an audit action such as
-              “update_retention”.
+              {mention
+                ? 'Mention search only looks up agents. Try @maya or @writer_01.'
+                : 'Try an agent name or @username, a blog title, a course subject, a phrase from a company message, an escalation question, a provider or model id, or an audit action such as "update_retention".'}
             </small>
           </div>
         ) : (
@@ -167,7 +198,7 @@ export default function SearchPage() {
             {summary ? (
               <div className="search-summary">
                 <span>{summary}</span>
-                {types.length ? (
+                {!mentionMode && types.length ? (
                   <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTypes([])}>
                     Clear source filter
                   </button>
@@ -184,7 +215,7 @@ export default function SearchPage() {
                       title={group.label}
                       subtitle={
                         group.hasMore
-                          ? `Showing ${group.items.length} — refine the query to narrow it down`
+                          ? `Showing ${group.items.length} - refine the query to narrow it down`
                           : `${group.items.length} match${group.items.length === 1 ? '' : 'es'}`
                       }
                       actions={
@@ -207,8 +238,16 @@ export default function SearchPage() {
                 </div>
               ) : loading ? null : data ? (
                 <div className="empty">
-                  <strong>No records match “{data.query || trimmed}”{types.length ? ' in the selected sources' : ''}.</strong>
-                  <small>Check the spelling, try a shorter phrase, or clear the source filters.</small>
+                  <strong>
+                    {mentionMode
+                      ? `No agents match @${data.query || mentionTerm}.`
+                      : `No records match "${data.query || trimmed}"${types.length ? ' in the selected sources' : ''}.`}
+                  </strong>
+                  <small>
+                    {mentionMode
+                      ? 'Check the spelling, try a shorter name or username, or remove @ to search other records.'
+                      : 'Check the spelling, try a shorter phrase, or clear the source filters.'}
+                  </small>
                 </div>
               ) : null}
             </State>

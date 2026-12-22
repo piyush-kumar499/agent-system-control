@@ -28,6 +28,26 @@ function tokens(value) {
   return String(n);
 }
 
+const AGENT_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'active', label: 'Active' },
+  { key: 'paused', label: 'Paused' },
+  { key: 'disabled', label: 'Disabled' },
+  { key: 'unassigned', label: 'Unassigned' },
+  { key: 'no-model', label: 'No model' },
+  { key: 'pinned', label: 'Pinned' },
+];
+
+const AGENT_FILTER_TEST = {
+  all: () => true,
+  active: (agent) => agent.status === 'active',
+  paused: (agent) => agent.status === 'paused',
+  disabled: (agent) => agent.status === 'disabled',
+  unassigned: (agent) => !agent.teamId,
+  'no-model': (agent) => !agent.providerId,
+  pinned: (agent) => Boolean(agent.modelPin),
+};
+
 function AgentCard({ person, teams, providers, models, imageProviders, usage, selected, onToggleSelect, onSaved }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -359,6 +379,8 @@ export default function AgentsPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkMessage, setBulkMessage] = useState(null);
   const [bulkError, setBulkError] = useState(null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
   const [showHire, setShowHire] = useState(false);
   const [hireBusy, setHireBusy] = useState(false);
   const [hireMessage, setHireMessage] = useState(null);
@@ -414,9 +436,54 @@ export default function AgentsPage() {
             .flatMap((p) => (p.models || []).filter((m) => isChat(m) && (!m.isPaid || p.paidEnabled))),
     [providers.data, bulkImageProvider, bulkDraft.providerId],
   );
-  const agents = (people.data || []).filter((p) => p.role === 'agent');
+  const agents = useMemo(
+    () => (people.data || []).filter((p) => p.role === 'agent'),
+    [people.data],
+  );
+  const teamNames = useMemo(
+    () => new Map((teams.data || []).map((team) => [team.id, team.name])),
+    [teams.data],
+  );
+  const searchQuery = search.trim().toLowerCase();
+  const searchMatched = useMemo(() => {
+    if (!searchQuery) return agents;
+    return agents.filter((person) => {
+      const haystack = [
+        person.name,
+        person.username ? `@${person.username}` : '',
+        person.subject,
+        person.title,
+        person.persona,
+        teamNames.get(person.teamId) || '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(searchQuery);
+    });
+  }, [agents, searchQuery, teamNames]);
+  const filteredAgents = useMemo(
+    () => searchMatched.filter(AGENT_FILTER_TEST[filter] || AGENT_FILTER_TEST.all),
+    [searchMatched, filter],
+  );
+  const filterCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        AGENT_FILTERS.map((entry) => [
+          entry.key,
+          searchMatched.filter(AGENT_FILTER_TEST[entry.key]).length,
+        ]),
+      ),
+    [searchMatched],
+  );
+  const filtersActive = Boolean(searchQuery) || filter !== 'all';
   const usageFor = (id) => (capacity.data?.agents || []).find((a) => a.id === id);
   const selectedAgents = agents.filter((a) => selected.has(a.id));
+
+  const clearFilters = () => {
+    setSearch('');
+    setFilter('all');
+  };
 
   const toggleSelect = (id) => {
     setSelected((prev) => {
@@ -427,7 +494,7 @@ export default function AgentsPage() {
     });
   };
 
-  const selectAll = () => setSelected(new Set(agents.map((a) => a.id)));
+  const selectAll = () => setSelected(new Set(filteredAgents.map((a) => a.id)));
   const clearSelection = () => setSelected(new Set());
 
   const assignBulk = async () => {
@@ -499,9 +566,45 @@ export default function AgentsPage() {
                 </div>
               </div>
 
+              <Card className="agent-filter-card">
+                <div className="agent-filter-bar">
+                  <input
+                    type="search"
+                    className="agent-filter-search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Search agents by name, @username, subject, team or persona..."
+                    aria-label="Search agents"
+                  />
+                  <div className="agent-filter-chips" role="group" aria-label="Filter agents">
+                    {AGENT_FILTERS.map((entry) => (
+                      <button
+                        key={entry.key}
+                        type="button"
+                        className={'search-chip' + (filter === entry.key ? ' is-active' : '')}
+                        onClick={() => setFilter(entry.key)}
+                        aria-pressed={filter === entry.key}
+                      >
+                        {entry.label}
+                        <span className="agent-filter-count">{filterCounts[entry.key] || 0}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {filtersActive ? (
+                    <button type="button" className="btn btn-quiet btn-sm" onClick={clearFilters}>
+                      Clear filters
+                    </button>
+                  ) : null}
+                </div>
+                <p className="agent-filter-summary">
+                  Showing {filteredAgents.length} of {agents.length} agents
+                  {searchQuery ? ` matching "${search.trim()}"` : ''}.
+                </p>
+              </Card>
+
               <div className="row-actions" style={{ marginBottom: 12 }}>
                 <button type="button" className="btn btn-quiet btn-sm" onClick={selectAll}>
-                  Select all agents
+                  Select all shown ({filteredAgents.length})
                 </button>
                 {selected.size ? (
                   <button type="button" className="btn btn-quiet btn-sm" onClick={clearSelection}>
@@ -633,25 +736,37 @@ export default function AgentsPage() {
                 </Card>
               ) : null}
 
-              <div className="agent-grid">
-                {agents.map((person) => (
-                  <AgentCard
-                    key={person.id}
-                    person={person}
-                    teams={teams.data}
-                    providers={providers.data}
-                    models={allModels}
-                    imageProviders={imageProviders.data}
-                    usage={usageFor(person.id)}
-                    selected={selected.has(person.id)}
-                    onToggleSelect={toggleSelect}
-                    onSaved={() => Promise.all([people.reload(), capacity.reload()])}
-                  />
-                ))}
-              </div>
+              {filteredAgents.length ? (
+                <div className="agent-grid">
+                  {filteredAgents.map((person) => (
+                    <AgentCard
+                      key={person.id}
+                      person={person}
+                      teams={teams.data}
+                      providers={providers.data}
+                      models={allModels}
+                      imageProviders={imageProviders.data}
+                      usage={usageFor(person.id)}
+                      selected={selected.has(person.id)}
+                      onToggleSelect={toggleSelect}
+                      onSaved={() => Promise.all([people.reload(), capacity.reload()])}
+                    />
+                  ))}
+                </div>
+              ) : null}
 
               {!agents.length ? (
                 <div className="empty">No working agents yet. Run the seed script to create the roster.</div>
+              ) : !filteredAgents.length ? (
+                <div className="empty">
+                  <strong>No agents match the current search and filters.</strong>
+                  <small>Try a different name, username, subject or team, or clear the filters.</small>
+                  {filtersActive ? (
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>
+                      Clear search and filters
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
             </>
           ) : null}

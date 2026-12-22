@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
-import { Badge, Card, Notice, Page, Stat, State, relativeTime, useApi } from '@/components/Ui';
+import { Badge, Card, Field, Notice, Page, Stat, State, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
 /*
@@ -63,10 +63,24 @@ function thresholdFor(agent, thresholds) {
 
 export default function WorkPage() {
   const live = useApi(() => company.liveWork(), []);
+  const control = useApi(() => company.workControl(), []);
   const [drafts, setDrafts] = useState({});
   const [busyId, setBusyId] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [controlBusy, setControlBusy] = useState('');
+  const [controlNotice, setControlNotice] = useState('');
+  const [controlError, setControlError] = useState('');
+  const [limitDraft, setLimitDraft] = useState({ concurrency: '', taskIntakePerCycle: '' });
+
+  useEffect(() => {
+    const limits = control.data?.limits;
+    if (!limits) return;
+    setLimitDraft({
+      concurrency: limits.concurrency ? String(limits.concurrency) : '',
+      taskIntakePerCycle: limits.taskIntakePerCycle ? String(limits.taskIntakePerCycle) : '',
+    });
+  }, [control.data?.limits?.concurrency, control.data?.limits?.taskIntakePerCycle]);
 
   const reload = live.reload;
   useEffect(() => {
@@ -102,6 +116,50 @@ export default function WorkPage() {
     } finally {
       setBusyId('');
     }
+  };
+
+  const runControl = async (actionName, operation, message) => {
+    setControlBusy(actionName);
+    setControlError('');
+    setControlNotice('');
+    try {
+      await operation();
+      setControlNotice(message);
+      await Promise.all([control.reload(), live.reload()]);
+    } catch (err) {
+      setControlError(err?.message || 'Could not update the work controls.');
+    } finally {
+      setControlBusy('');
+    }
+  };
+
+  const pauseAll = () =>
+    runControl(
+      'pause',
+      () => company.pauseWork({ scope: 'all', reason: 'Paused from Work controls' }),
+      'All work is paused. In-flight work is parked and will resume exactly where it left off.',
+    );
+
+  const resumeAll = () =>
+    runControl(
+      'resume',
+      () => company.resumeWork({ scope: 'all' }),
+      'Work resumed. Parked tasks, agent work and image requests returned to their previous step.',
+    );
+
+  const reduceWork = (event) => {
+    event.preventDefault();
+    const concurrency = Math.max(0, Math.round(Number(limitDraft.concurrency) || 0));
+    const taskIntakePerCycle = Math.max(0, Math.round(Number(limitDraft.taskIntakePerCycle) || 0));
+    const message =
+      concurrency || taskIntakePerCycle
+        ? `Workload limits applied: ${concurrency ? `${concurrency} concurrent agent${concurrency === 1 ? '' : 's'}` : 'unchanged concurrency'}, ${taskIntakePerCycle ? `${taskIntakePerCycle} tasks per cycle` : 'unchanged task intake'}.`
+        : 'Workload limits cleared. The company is back to its normal concurrency and task intake.';
+    runControl(
+      'reduce',
+      () => company.reduceWorkload({ concurrency, taskIntakePerCycle, reason: 'Adjusted from Work controls' }),
+      message,
+    );
   };
 
   return (
@@ -168,6 +226,103 @@ export default function WorkPage() {
                   tone={Number(summary.stuck || 0) > 0 ? 'bad' : 'good'}
                 />
               </div>
+
+              <Card
+                className="work-controls"
+                title="Work controls"
+                subtitle="Pause all work resumably, resume where each item left off, or cap how much the company runs at once."
+                actions={
+                  control.data?.paused ? (
+                    <Badge tone="bad">Paused</Badge>
+                  ) : (
+                    <Badge tone="good">Running</Badge>
+                  )
+                }
+              >
+                {controlNotice ? <Notice tone="ok">{controlNotice}</Notice> : null}
+                {controlError ? <Notice tone="bad">{controlError}</Notice> : null}
+                {control.error ? <Notice tone="bad">{control.error.message || 'Could not load work controls.'}</Notice> : null}
+                {control.loading && !control.data ? (
+                  <p className="soft work-controls-loading">Loading work controls...</p>
+                ) : null}
+                {control.data ? (
+                  <>
+                    <div className="work-controls-status">
+                      {control.data.paused ? (
+                        <span>
+                          Company work is <strong>paused</strong>
+                          {control.data.reason ? `: ${control.data.reason}` : '.'}
+                          {control.data.pausedBy ? ` Paused by ${control.data.pausedBy}.` : ''}
+                        </span>
+                      ) : (
+                        <span>
+                          Company work is running.
+                          {control.data.imagesPaused ? ' The image queue is paused.' : ''}
+                        </span>
+                      )}
+                      {control.data.limits?.concurrency ? (
+                        <Badge tone="warn">Max {control.data.limits.concurrency} concurrent</Badge>
+                      ) : null}
+                      {control.data.limits?.taskIntakePerCycle ? (
+                        <Badge tone="warn">{control.data.limits.taskIntakePerCycle} tasks per cycle</Badge>
+                      ) : null}
+                    </div>
+                    <div className="work-controls-grid">
+                      <div className="work-controls-actions">
+                        {control.data.paused ? (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={resumeAll}
+                            disabled={Boolean(controlBusy)}
+                          >
+                            {controlBusy === 'resume' ? 'Resuming...' : 'Resume all work'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            onClick={pauseAll}
+                            disabled={Boolean(controlBusy)}
+                          >
+                            {controlBusy === 'pause' ? 'Pausing...' : 'Pause all work (resumable)'}
+                          </button>
+                        )}
+                      </div>
+                      <form className="work-controls-limits" onSubmit={reduceWork}>
+                        <Field label="Max concurrent agents" hint="0 = no cap">
+                          <input
+                            inputMode="numeric"
+                            value={limitDraft.concurrency}
+                            onChange={(event) =>
+                              setLimitDraft((current) => ({ ...current, concurrency: event.target.value }))
+                            }
+                            placeholder="0"
+                            aria-label="Maximum concurrent agents"
+                          />
+                        </Field>
+                        <Field label="Tasks accepted per cycle" hint="0 = no cap">
+                          <input
+                            inputMode="numeric"
+                            value={limitDraft.taskIntakePerCycle}
+                            onChange={(event) =>
+                              setLimitDraft((current) => ({
+                                ...current,
+                                taskIntakePerCycle: event.target.value,
+                              }))
+                            }
+                            placeholder="0"
+                            aria-label="Tasks accepted per cycle"
+                          />
+                        </Field>
+                        <button type="submit" className="btn btn-sm" disabled={Boolean(controlBusy)}>
+                          {controlBusy === 'reduce' ? 'Saving...' : 'Apply limits'}
+                        </button>
+                      </form>
+                    </div>
+                  </>
+                ) : null}
+              </Card>
 
               <Card
                 title="Agents right now"
