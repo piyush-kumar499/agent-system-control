@@ -71,11 +71,11 @@ export default function AuditPage() {
             }}
             disabled={audit.loading || sessions.loading}
           >
-            <RangeStatsBar sections={['activity']} />
             Refresh
           </button>
         }
       >
+        <RangeStatsBar sections={['activity']} />
         {notice ? <Notice tone="ok">{notice}</Notice> : null}
         {error ? <Notice tone="bad">{error}</Notice> : null}
 

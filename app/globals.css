@@ -2330,3 +2330,47 @@ td strong { font-weight: 600; }
 .login-card .btn:hover { background: #0f1626; transform: none; box-shadow: none; }
 .login-card .btn:disabled { background: #eef1f6; color: #98a2b5; }
 .login-brand { margin-bottom: 14px; }
+
+/* Time-range filter strip: filter left, range stats right, one clean row
+   that wraps instead of crowding the page header. */
+.range-stats-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px 14px; flex-wrap: wrap; margin-bottom: 14px; min-width: 0;
+}
+.range-stats-bar .range-filter { flex: none; max-width: 100%; }
+.range-stats-chips {
+  display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch;
+  flex: 1 1 auto; justify-content: flex-end; min-width: 0;
+}
+.range-stat-chip {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 8px 13px; background: #fff; border: 1px solid var(--ui-line);
+  border-radius: 12px; min-width: 0;
+}
+.range-stat-chip span { font-size: 11.5px; font-weight: 600; color: var(--ui-muted); white-space: nowrap; }
+.range-stat-chip strong { font-size: 16px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; white-space: nowrap; }
+
+/* Providers page: range filter matches the page's own tab segmented style. */
+.providers-page .pill-toggle {
+  display: inline-flex; gap: 3px; padding: 3px; flex-wrap: wrap;
+  background: #e9ecf3; border: 0; border-radius: 10px;
+}
+.providers-page .pill-toggle button {
+  border: 0; border-radius: 8px; padding: 7px 14px;
+  background: transparent; color: var(--ui-muted);
+  font-size: 12.5px; font-weight: 650; box-shadow: none;
+}
+.providers-page .pill-toggle button:hover { color: var(--ui-ink); }
+.providers-page .pill-toggle button.is-active {
+  background: #fff; color: var(--ui-ink);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .12);
+}
+.providers-page .range-stats-bar { margin-bottom: 12px; }
+
+@media (max-width: 720px) {
+  .range-stats-bar { align-items: stretch; }
+  .range-stats-bar .range-filter { flex: 1 1 100%; }
+  .range-stats-bar .range-filter button { flex: 1 1 auto; }
+  .range-stats-chips { justify-content: flex-start; flex: 1 1 100%; }
+  .range-stat-chip { flex: 1 1 140px; justify-content: space-between; }
+}

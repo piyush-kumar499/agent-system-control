@@ -297,7 +297,6 @@ export default function AlertsPage() {
               onClick={() => reload()}
               disabled={alerts.loading}
             >
-              <RangeStatsBar sections={['alerts']} />
               Refresh
             </button>
             <button
@@ -311,6 +310,7 @@ export default function AlertsPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['alerts']} />
         {notice ? <Notice tone="ok">{notice}</Notice> : null}
         {error ? <Notice tone="bad">{error}</Notice> : null}
 

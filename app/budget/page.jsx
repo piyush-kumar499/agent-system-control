@@ -207,11 +207,11 @@ export default function BudgetPage() {
               people.reload();
             }}
           >
-            <RangeStatsBar sections={['spend']} />
             Refresh
           </button>
         }
       >
+        <RangeStatsBar sections={['spend']} />
         {notice ? <Notice tone="ok">{notice}</Notice> : null}
         {error ? <Notice tone="bad">{error}</Notice> : null}
 

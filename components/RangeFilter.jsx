@@ -48,7 +48,7 @@ export function useRangeStats(initial = 'today') {
 
 export default function RangeFilter({ range, onChange }) {
   return (
-    <div className="pill-toggle" role="tablist" aria-label="Time range" style={{ marginBottom: 12 }}>
+    <div className="pill-toggle range-filter" role="tablist" aria-label="Time range">
       {RANGES.map((entry) => (
         <button
           key={entry.key}
@@ -89,11 +89,11 @@ export function RangeStatsBar({ sections = ['blogs', 'images', 'tasks'] }) {
     }
   }
   return (
-    <div style={{ marginBottom: 16 }}>
+    <div className="range-stats-bar">
       <RangeFilter range={range} onChange={setRange} />
-      <div className="ops-policy">
+      <div className="range-stats-chips">
         {chips.map((chip) => (
-          <div key={chip.label}>
+          <div className="range-stat-chip" key={chip.label}>
             <span>{chip.label} · {RANGES.find((r) => r.key === range)?.label}</span>
             <strong>{chip.value}</strong>
           </div>

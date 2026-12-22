@@ -1096,7 +1096,6 @@ export default function ProvidersPage() {
                 onClick={() => setTestTarget({ kind: 'openai', baseUrl: '' })}
                 title="Test a provider with unsaved connection details"
               >
-                <RangeStatsBar sections={['spend']} />
                 Test unsaved provider
               </button>
             ) : (
@@ -1133,6 +1132,8 @@ export default function ProvidersPage() {
 
         {tab === 'chat' ? (
           <>
+
+        <RangeStatsBar sections={['spend']} />
 
         <div className="prov-stats">
           <div className="prov-stat">
