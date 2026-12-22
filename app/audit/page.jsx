@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Notice, Page, State, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -70,6 +71,7 @@ export default function AuditPage() {
             }}
             disabled={audit.loading || sessions.loading}
           >
+            <RangeStatsBar sections={['activity']} />
             Refresh
           </button>
         }

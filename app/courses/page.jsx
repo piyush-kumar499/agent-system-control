@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Notice, Page, State, StatusBadge, Stat, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -224,6 +225,7 @@ export default function CoursesPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['courses']} />
         {notice ? <Notice tone="ok">{notice}</Notice> : null}
         {error ? <Notice tone="bad">{error}</Notice> : null}
 

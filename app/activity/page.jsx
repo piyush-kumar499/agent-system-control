@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Page, State, StatusBadge, money, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -51,6 +52,7 @@ export default function ActivityPage() {
           </a>
         }
       >
+        <RangeStatsBar sections={['tasks','activity']} />
         <div className="tabs">
           {['all', 'assigned', 'waiting', 'review', 'revise', 'published', 'failed'].map((value) => (
             <button

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Page, State, StatusBadge, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -51,6 +52,7 @@ export default function OwnerPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['approvals']} />
         <State loading={approvals.loading} error={approvals.error || error} onRetry={approvals.reload}>
           {approvals.data?.length ? (
             <div className="grid grid-2">

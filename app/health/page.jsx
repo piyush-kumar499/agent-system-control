@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Notice, Page, Stat, State, money, relativeTime, useApi } from '@/components/Ui';
 import { TrendChart } from '@/components/Charts';
 import { company } from '@/lib/api';
@@ -94,6 +95,7 @@ export default function HealthPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['tasks','activity']} />
         <State loading={health.loading} error={health.error} onRetry={reload}>
           {data ? (
             <>

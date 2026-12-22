@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Field, Notice, Page, Stat, State, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -177,6 +178,7 @@ export default function WorkPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['tasks']} />
         {notice ? <Notice tone="ok">{notice}</Notice> : null}
         {error ? <Notice tone="bad">{error}</Notice> : null}
 

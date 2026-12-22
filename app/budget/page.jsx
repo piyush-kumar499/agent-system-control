@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Field, Notice, Page, Stat, State, money, useApi } from '@/components/Ui';
 import { TrendChart } from '@/components/Charts';
 import { company } from '@/lib/api';
@@ -206,6 +207,7 @@ export default function BudgetPage() {
               people.reload();
             }}
           >
+            <RangeStatsBar sections={['spend']} />
             Refresh
           </button>
         }

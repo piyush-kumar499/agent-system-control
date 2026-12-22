@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Field, Notice, Page, State, money, relativeTime, shortDate, useApi } from '@/components/Ui';
 import { TrendChart } from '@/components/Charts';
 import { company } from '@/lib/api';
@@ -240,6 +241,7 @@ export default function TracesPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['tasks','spend']} />
         <Card className="traces-filters">
           <div className="traces-filter-row">
             <Field label="Outcome">

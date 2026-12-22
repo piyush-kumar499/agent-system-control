@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Field, Notice, Page, State, StatusBadge, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -546,6 +547,7 @@ export default function AgentsPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['tasks','spend']} />
         <State
           loading={people.loading || providers.loading}
           error={people.error || providers.error}

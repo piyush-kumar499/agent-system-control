@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import DirectiveBox from '@/components/DirectiveBox';
 import { TrendChart } from '@/components/Charts';
 import { Badge, Card, Page, Stat, State, StatusBadge, money, relativeTime, useApi } from '@/components/Ui';
@@ -42,6 +43,7 @@ export default function DashboardPage() {
           </button>
         }
       >
+        <RangeStatsBar sections={['blogs','images','tasks','research','spend']} />
         <State loading={loading} error={error} onRetry={reload}>
           {data ? (
             <>

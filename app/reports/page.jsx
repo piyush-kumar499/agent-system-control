@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Notice, Page, State, Stat, money, relativeTime, useApi } from '@/components/Ui';
 import { TrendChart } from '@/components/Charts';
 import { company } from '@/lib/api';
@@ -95,6 +96,7 @@ export default function ReportsPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['blogs','images','spend']} />
         <div className="row-actions" style={{ marginBottom: 16 }}>
           <div className="tabs" style={{ marginBottom: 0 }}>
             {['ceo', 'manager'].map((value) => (

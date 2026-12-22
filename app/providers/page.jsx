@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import LeaderKeysModal from '@/components/LeaderKeysModal';
 import TestProviderModal from '@/components/TestProviderModal';
 import AddProviderModal from '@/components/AddProviderModal';
@@ -1061,6 +1062,7 @@ export default function ProvidersPage() {
                 onClick={() => setTestTarget({ kind: 'openai', baseUrl: '' })}
                 title="Test a provider with unsaved connection details"
               >
+                <RangeStatsBar sections={['spend']} />
                 Test unsaved provider
               </button>
             ) : (

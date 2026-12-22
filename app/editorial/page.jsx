@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Page, Stat, State, StatusBadge, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -57,6 +58,7 @@ export default function EditorialPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['research','blogs']} />
         <div className="grid grid-4 ops-stats">
           <Stat label="Published blogs" value={published.length} note={`avg SEO ${avgScore}/100`} tone="good" />
           <Stat label="Held by gate" value={held.length} note={`min score ${policy.minSeoScore || 75}`} tone={held.length ? 'warn' : undefined} />

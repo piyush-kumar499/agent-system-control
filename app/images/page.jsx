@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Field, Notice, Page, Stat, State, StatusBadge, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -166,6 +167,7 @@ export default function ImagesPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['images']} />
         <Notice>{message}</Notice>
         <Notice tone="bad">{error}</Notice>
 

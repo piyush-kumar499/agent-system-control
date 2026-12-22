@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Notice, Page, State, StatusBadge, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -130,6 +131,7 @@ export default function BlogsPage() {
           </>
         }
       >
+        <RangeStatsBar sections={['blogs']} />
         <div className="grid grid-4 ops-stats">
           {stats.map((item) => (
             <div key={item.label} className="card stat-card">

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
+import { RangeStatsBar } from '@/components/RangeFilter';
 import { Badge, Card, Notice, Page, State, Stat, money, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
@@ -296,6 +297,7 @@ export default function AlertsPage() {
               onClick={() => reload()}
               disabled={alerts.loading}
             >
+              <RangeStatsBar sections={['alerts']} />
               Refresh
             </button>
             <button
