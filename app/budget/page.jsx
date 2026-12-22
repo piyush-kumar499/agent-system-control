@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Field, Notice, Page, Stat, State, money, useApi } from '@/components/Ui';
+import { TrendChart } from '@/components/Charts';
 import { company } from '@/lib/api';
 
 /*
@@ -108,6 +109,18 @@ export default function BudgetPage() {
   const activeMonth = trends.data?.month || budget.data?.month || '';
   const projection = trends.data?.projection || budget.data?.projection || null;
   const budgetUsd = Number(trends.data?.budgetUsd ?? budget.data?.budgetUsd ?? 0);
+  const dayPoints = useMemo(
+    () =>
+      (trends.data?.days || [])
+        .map((row) => ({
+          at: row.day,
+          value: Number(row.costUsd || 0),
+          calls: Number(row.calls || 0),
+          errors: Number(row.errors || 0),
+        }))
+        .sort((a, b) => String(a.at).localeCompare(String(b.at))),
+    [trends.data],
+  );
 
   const spendByAgent = useMemo(() => {
     const map = {};
@@ -262,6 +275,46 @@ export default function BudgetPage() {
               }
               tone={projectionTone || undefined}
             />
+          </div>
+
+          <div className="chart-grid">
+            <div className="chart-panel">
+              <div className="chart-panel-head">
+                <div>
+                  <h3>Daily spend trend · {monthLabel(activeMonth)}</h3>
+                  <p>Cost per IST day. Hover any point for the amount.</p>
+                </div>
+                <div className="chart-panel-value">{money(trends.data?.spentUsd ?? budget.data?.spentUsd ?? 0, 4)}</div>
+              </div>
+              <TrendChart
+                points={dayPoints}
+                valueKey="value"
+                color="#5b5bf5"
+                label="Daily spend trend for the selected month"
+                formatValue={(value, point) => `${money(value, 4)} · ${point?.calls ?? 0} calls`}
+                formatX={(point) => String(point.at || '').slice(8, 10)}
+                emptyText="No model spend has been recorded for this month yet"
+              />
+            </div>
+
+            <div className="chart-panel">
+              <div className="chart-panel-head">
+                <div>
+                  <h3>Failed calls by day</h3>
+                  <p>Error days turn red so failures stand out.</p>
+                </div>
+                <div className="chart-panel-value">{Number(trends.data?.total?.errors ?? 0)}<small>errors</small></div>
+              </div>
+              <TrendChart
+                points={dayPoints}
+                valueKey="errors"
+                color={(value) => (Number(value || 0) > 0 ? '#e11d48' : '#10b981')}
+                label="Failed calls by day"
+                formatValue={(value) => `${Math.round(value)} error(s)`}
+                formatX={(point) => String(point.at || '').slice(8, 10)}
+                emptyText="No model spend has been recorded for this month yet"
+              />
+            </div>
           </div>
 
           <div className="split">

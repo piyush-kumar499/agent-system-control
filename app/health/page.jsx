@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Notice, Page, Stat, State, money, relativeTime, useApi } from '@/components/Ui';
+import { TrendChart } from '@/components/Charts';
 import { company } from '@/lib/api';
 
 /*
@@ -36,6 +37,18 @@ function formatUptime(seconds) {
   if (minutes) return minutes + 'm ' + secs + 's';
   return secs + 's';
 }
+
+function chartTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+const HEALTH_THRESHOLDS = [
+  { min: 80, color: '#10b981' },
+  { min: 50, color: '#f59e0b' },
+  { min: -1, color: '#e11d48' },
+];
 
 export default function HealthPage() {
   const health = useApi(() => company.health(), []);
@@ -133,6 +146,76 @@ export default function HealthPage() {
                   }
                   tone={Number(data.errors24h?.error || 0) > 0 ? 'warn' : undefined}
                 />
+              </div>
+
+              <div className="chart-grid">
+                <div className="chart-panel">
+                  <div className="chart-panel-head">
+                    <div>
+                      <h3>Health heartbeat · last 24h</h3>
+                      <p>Live score from database, loop heartbeats, Edulari and recent errors. Refreshes every 15s.</p>
+                    </div>
+                    <div className="chart-panel-value" style={{ color: data.healthScore >= 80 ? '#047857' : data.healthScore >= 50 ? '#b45309' : '#be123c' }}>
+                      {Number(data.healthScore ?? 0)}<small>/ 100</small>
+                    </div>
+                  </div>
+                  <TrendChart
+                    points={data.history || []}
+                    valueKey="score"
+                    live
+                    minValue={0}
+                    maxValue={100}
+                    thresholds={HEALTH_THRESHOLDS}
+                    label="Health score over the last 24 hours"
+                    formatValue={(value) => `${Math.round(value)} / 100`}
+                    formatX={(point) => chartTime(point.at)}
+                  />
+                  <div className="chart-legend">
+                    <span><i style={{ background: '#10b981' }} />Healthy</span>
+                    <span><i style={{ background: '#f59e0b' }} />Degraded</span>
+                    <span><i style={{ background: '#e11d48' }} />Critical</span>
+                  </div>
+                </div>
+
+                <div className="chart-panel">
+                  <div className="chart-panel-head">
+                    <div>
+                      <h3>Database latency · last 24h</h3>
+                      <p>Milliseconds per reachability check.</p>
+                    </div>
+                    <div className="chart-panel-value">
+                      {Number(data.database?.latencyMs || 0)}<small>ms</small>
+                    </div>
+                  </div>
+                  <TrendChart
+                    points={data.history || []}
+                    valueKey="dbLatencyMs"
+                    color="#5b5bf5"
+                    label="Database latency over the last 24 hours"
+                    formatValue={(value) => `${Math.round(value)} ms`}
+                    formatX={(point) => chartTime(point.at)}
+                  />
+                </div>
+
+                <div className="chart-panel">
+                  <div className="chart-panel-head">
+                    <div>
+                      <h3>Open queues · last 24h</h3>
+                      <p>Work, tasks, approvals and images waiting.</p>
+                    </div>
+                    <div className="chart-panel-value">
+                      {openQueues}<small>open</small>
+                    </div>
+                  </div>
+                  <TrendChart
+                    points={data.history || []}
+                    valueKey="openQueues"
+                    color="#f59e0b"
+                    label="Open queues over the last 24 hours"
+                    formatValue={(value) => `${Math.round(value)} open`}
+                    formatX={(point) => chartTime(point.at)}
+                  />
+                </div>
               </div>
 
               <Card

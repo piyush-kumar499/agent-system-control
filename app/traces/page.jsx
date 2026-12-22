@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Field, Notice, Page, State, money, relativeTime, shortDate, useApi } from '@/components/Ui';
+import { TrendChart } from '@/components/Charts';
 import { company } from '@/lib/api';
 
 /*
@@ -116,6 +117,15 @@ export default function TracesPage() {
 
   const traceList = traces.data?.traces || [];
   const agents = Array.isArray(people.data) ? people.data : [];
+  const tracePoints = [...traceList]
+    .reverse()
+    .map((trace) => ({
+      at: trace.startedAt,
+      value: Number(trace.durationMs || 0),
+      costUsd: Number(trace.costUsd || 0),
+      calls: Number(trace.calls || 0),
+      errors: Number(trace.errors || 0),
+    }));
 
   useEffect(() => {
     if (!traceList.length) {
@@ -270,6 +280,52 @@ export default function TracesPage() {
             key ids and secrets are never returned.
           </p>
         </Card>
+
+        {tracePoints.length ? (
+          <div className="chart-grid">
+            <div className="chart-panel">
+              <div className="chart-panel-head">
+                <div>
+                  <h3>Cycle duration</h3>
+                  <p>How long each recent company cycle took, oldest to newest.</p>
+                </div>
+                <div className="chart-panel-value">
+                  {tracePoints.length ? formatDuration(tracePoints[tracePoints.length - 1].value) : '—'}
+                </div>
+              </div>
+              <TrendChart
+                points={tracePoints}
+                valueKey="value"
+                color={(value, point) => (Number(point?.errors || 0) > 0 ? '#e11d48' : '#5b5bf5')}
+                label="Recent cycle durations"
+                formatValue={(value, point) => `${formatDuration(value)} · ${point?.calls ?? 0} calls · ${point?.errors ?? 0} errors`}
+                formatX={(point) => stepTime(point.at).slice(0, 5)}
+                emptyText="No cycles yet"
+              />
+            </div>
+
+            <div className="chart-panel">
+              <div className="chart-panel-head">
+                <div>
+                  <h3>Calls per cycle</h3>
+                  <p>Model calls made in each cycle; red points had failures.</p>
+                </div>
+                <div className="chart-panel-value">
+                  {tracePoints.length ? tracePoints[tracePoints.length - 1].calls : '—'}
+                </div>
+              </div>
+              <TrendChart
+                points={tracePoints}
+                valueKey="calls"
+                color={(value, point) => (Number(point?.errors || 0) > 0 ? '#e11d48' : '#10b981')}
+                label="Model calls per cycle"
+                formatValue={(value, point) => `${Math.round(value)} calls · ${point?.errors ?? 0} errors`}
+                formatX={(point) => stepTime(point.at).slice(0, 5)}
+                emptyText="No cycles yet"
+              />
+            </div>
+          </div>
+        ) : null}
 
         <State loading={traces.loading && !traces.data} error={traces.error} onRetry={refresh}>
           {traces.data ? (

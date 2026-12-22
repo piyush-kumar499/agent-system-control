@@ -1,14 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
 import DirectiveBox from '@/components/DirectiveBox';
+import { TrendChart } from '@/components/Charts';
 import { Badge, Card, Page, Stat, State, StatusBadge, money, relativeTime, useApi } from '@/components/Ui';
 import { company } from '@/lib/api';
 
 export default function DashboardPage() {
   const { data, error, loading, reload } = useApi(() => company.dashboard(), []);
+  const health = useApi(() => company.health(), []);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!document.hidden) health.reload();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const runNow = async () => {
     setBusy(true);
@@ -52,6 +62,60 @@ export default function DashboardPage() {
               </div>
 
               <DirectiveBox />
+
+              {health.data ? (
+                <div className="chart-grid">
+                  <div className="chart-panel">
+                    <div className="chart-panel-head">
+                      <div>
+                        <h3>Live health heartbeat · last 24h</h3>
+                        <p>Database, loops, publishing health and recent errors. Updates every 15s.</p>
+                      </div>
+                      <div className="chart-panel-value">{Number(health.data.healthScore ?? 0)}<small>/ 100</small></div>
+                    </div>
+                    <TrendChart
+                      points={health.data.history || []}
+                      valueKey="score"
+                      live
+                      minValue={0}
+                      maxValue={100}
+                      thresholds={[
+                        { min: 80, color: '#10b981' },
+                        { min: 50, color: '#f59e0b' },
+                        { min: -1, color: '#e11d48' },
+                      ]}
+                      label="Live health score over the last 24 hours"
+                      formatValue={(value) => `${Math.round(value)} / 100`}
+                      formatX={(point) => {
+                        const date = new Date(point.at);
+                        return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                      }}
+                    />
+                  </div>
+                  <div className="chart-panel">
+                    <div className="chart-panel-head">
+                      <div>
+                        <h3>Monthly budget</h3>
+                        <p>{Math.round(data.budget.usedPct * 100)}% used · {money(data.budget.spentUsd, 4)} spent</p>
+                      </div>
+                      <div className="chart-panel-value">{money(data.budget.remainingUsd, 2)}<small>left</small></div>
+                    </div>
+                    <div className="cap-bar" style={{ height: 10, marginTop: 8 }}>
+                      <i
+                        style={{
+                          width: `${Math.min(100, Math.round(data.budget.usedPct * 100))}%`,
+                          background: data.budget.usedPct >= 0.9 ? '#e11d48' : data.budget.usedPct >= 0.75 ? '#f59e0b' : '#10b981',
+                        }}
+                      />
+                    </div>
+                    <div className="chart-legend">
+                      <span><i style={{ background: '#10b981' }} />On track</span>
+                      <span><i style={{ background: '#f59e0b' }} />Near limit</span>
+                      <span><i style={{ background: '#e11d48' }} />Over 90%</span>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
 
               <Card
                 title="Monthly budget"

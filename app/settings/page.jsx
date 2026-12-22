@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Field, Notice, Page, State, money, relativeTime, useApi } from '@/components/Ui';
+import { MetricRing } from '@/components/Charts';
 import CharterEditor from '@/components/CharterEditor';
 import { company } from '@/lib/api';
 
@@ -273,6 +274,22 @@ export default function SettingsPage() {
                 <Card title="Today's tokens" subtitle="Resets at IST midnight. Counts prompt + completion.">
                   {capacity.data ? (
                     <>
+                      <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
+                        <MetricRing
+                          value={capacity.data.unlimited ? 0 : capacity.data.totalUsed}
+                          max={capacity.data.unlimited ? 1 : Math.max(1, capacity.data.totalCapacity || 1)}
+                          label="Today's token usage"
+                          color={
+                            capacity.data.unlimited
+                              ? '#5b5bf5'
+                              : capacity.data.totalUsed >= capacity.data.totalCapacity
+                                ? '#e11d48'
+                                : capacity.data.totalUsed / Math.max(1, capacity.data.totalCapacity) >= 0.8
+                                  ? '#f59e0b'
+                                  : '#10b981'
+                          }
+                        />
+                      </div>
                       {!capacity.data.unlimited ? (
                         <div className={`bar${capacity.data.totalUsed >= capacity.data.totalCapacity ? ' is-warn' : ''}`}>
                           <i
@@ -317,6 +334,14 @@ export default function SettingsPage() {
                 <Card title="This month" subtitle={`Resets 1st of next month (IST)`}>
                   {budget.data ? (
                     <>
+                      <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
+                        <MetricRing
+                          value={Math.round(Number(budget.data.usedPct || 0) * 100)}
+                          max={100}
+                          label="Monthly budget used"
+                          color={budget.data.usedPct >= 0.9 ? '#e11d48' : budget.data.usedPct >= 0.75 ? '#f59e0b' : '#10b981'}
+                        />
+                      </div>
                       <div className={`bar${budget.data.usedPct >= 0.9 ? ' is-warn' : ''}`}>
                         <i style={{ width: `${Math.min(100, Math.round(budget.data.usedPct * 100))}%` }} />
                       </div>

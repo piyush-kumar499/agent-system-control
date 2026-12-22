@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Notice, Page, State, Stat, money, relativeTime, useApi } from '@/components/Ui';
+import { TrendChart } from '@/components/Charts';
 import { company } from '@/lib/api';
 
 function todayIst() {
@@ -23,6 +24,7 @@ export default function ReportsPage() {
   const [message, setMessage] = useState(null);
   const report = useApi(() => company.dailyReport(day, role), [day, role]);
   const days = useApi(() => company.reportDays(21), []);
+  const trends = useApi(() => company.reportTrends(21, role), [role]);
   const mounted = useRef(true);
   const autoTried = useRef(new Set());
 
@@ -161,6 +163,45 @@ export default function ReportsPage() {
                   </div>
                 )}
               </Card>
+
+              <div className="chart-grid" style={{ marginTop: 14 }}>
+                <div className="chart-panel">
+                  <div className="chart-panel-head">
+                    <div>
+                      <h3>Spend by report day</h3>
+                      <p>Saved daily report spend over the last 21 days.</p>
+                    </div>
+                    <div className="chart-panel-value">{money(trends.data?.[trends.data.length - 1]?.spendUsd || 0, 2)}</div>
+                  </div>
+                  <TrendChart
+                    points={trends.data || []}
+                    valueKey="spendUsd"
+                    color="#5b5bf5"
+                    label="Daily report spend trend"
+                    formatValue={(value, point) => `${money(value, 2)} · ${Number(point?.tokens || 0).toLocaleString()} tokens`}
+                    formatX={(point) => String(point.at || '').slice(5)}
+                    emptyText="No saved report history yet"
+                  />
+                </div>
+                <div className="chart-panel">
+                  <div className="chart-panel-head">
+                    <div>
+                      <h3>Published vs errors</h3>
+                      <p>Work shipped and problems logged per report day.</p>
+                    </div>
+                    <div className="chart-panel-value">{Number(trends.data?.[trends.data.length - 1]?.errors || 0)}<small>errors</small></div>
+                  </div>
+                  <TrendChart
+                    points={trends.data || []}
+                    valueKey="published"
+                    color={(value, point) => (Number(point?.errors || 0) > 0 ? '#e11d48' : '#10b981')}
+                    label="Published items and error days"
+                    formatValue={(value, point) => `${Math.round(value)} published · ${Number(point?.errors || 0)} errors`}
+                    formatX={(point) => String(point.at || '').slice(5)}
+                    emptyText="No saved report history yet"
+                  />
+                </div>
+              </div>
 
               {metrics ? (
                 <div className="grid grid-4" style={{ marginTop: 18 }}>

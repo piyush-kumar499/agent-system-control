@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Notice, Page, State, Stat, money, relativeTime, useApi } from '@/components/Ui';
+import { TrendChart } from '@/components/Charts';
 import { company } from '@/lib/api';
 
 /*
@@ -43,6 +44,18 @@ function rateTone(rate) {
   if (rate >= 80) return 'warn';
   return 'bad';
 }
+
+function timelineTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+const RATE_THRESHOLDS = [
+  { min: 95, color: '#10b981' },
+  { min: 80, color: '#f59e0b' },
+  { min: -1, color: '#e11d48' },
+];
 
 function KeyRow({ keyRow }) {
   const statusTone = keyRow.coolingDown ? 'warn' : keyRow.status === 'active' ? 'good' : 'bad';
@@ -177,6 +190,75 @@ export default function ProviderOpsPage() {
                   note={`${summary?.healthyModels ?? 0} ok · ${summary?.degradedModels ?? 0} degraded · ${summary?.failedModels ?? 0} failed`}
                   tone={Number(summary?.failedModels || 0) > 0 ? 'bad' : Number(summary?.degradedModels || 0) > 0 ? 'warn' : 'good'}
                 />
+              </div>
+
+              <div className="chart-grid">
+                <div className="chart-panel">
+                  <div className="chart-panel-head">
+                    <div>
+                      <h3>Success rate · last 24h</h3>
+                      <p>Successful provider calls per hour. Live every 30s.</p>
+                    </div>
+                    <div className="chart-panel-value" style={{ color: summary?.successRate >= 95 ? '#047857' : summary?.successRate >= 80 ? '#b45309' : '#be123c' }}>
+                      {summary?.successRate === null || summary?.successRate === undefined ? '—' : summary.successRate + '%'}
+                    </div>
+                  </div>
+                  <TrendChart
+                    points={data.timeline || []}
+                    valueKey="successRate"
+                    thresholds={RATE_THRESHOLDS}
+                    live
+                    minValue={0}
+                    maxValue={100}
+                    label="Provider success rate over the last 24 hours"
+                    formatValue={(value) => `${Math.round(value)}%`}
+                    formatX={(point) => timelineTime(point.at)}
+                    emptyText="No provider calls in the last 24 hours"
+                  />
+                  <div className="chart-legend">
+                    <span><i style={{ background: '#10b981' }} />95%+</span>
+                    <span><i style={{ background: '#f59e0b' }} />80–95%</span>
+                    <span><i style={{ background: '#e11d48' }} />Below 80%</span>
+                  </div>
+                </div>
+
+                <div className="chart-panel">
+                  <div className="chart-panel-head">
+                    <div>
+                      <h3>Average latency · last 24h</h3>
+                      <p>Average call latency per hour.</p>
+                    </div>
+                    <div className="chart-panel-value">{formatMs(summary?.avgLatencyMs)}</div>
+                  </div>
+                  <TrendChart
+                    points={data.timeline || []}
+                    valueKey="avgLatencyMs"
+                    color="#5b5bf5"
+                    label="Average provider latency over the last 24 hours"
+                    formatValue={(value) => formatMs(value)}
+                    formatX={(point) => timelineTime(point.at)}
+                    emptyText="No latency data yet"
+                  />
+                </div>
+
+                <div className="chart-panel">
+                  <div className="chart-panel-head">
+                    <div>
+                      <h3>Calls · last 24h</h3>
+                      <p>Hourly provider call volume.</p>
+                    </div>
+                    <div className="chart-panel-value">{Number(summary?.calls ?? 0)}</div>
+                  </div>
+                  <TrendChart
+                    points={data.timeline || []}
+                    valueKey="calls"
+                    color="#0ea5e9"
+                    label="Provider calls over the last 24 hours"
+                    formatValue={(value, point) => `${Math.round(value)} calls · ${Math.round(point?.errors || 0)} errors`}
+                    formatX={(point) => timelineTime(point.at)}
+                    emptyText="No provider calls in the last 24 hours"
+                  />
+                </div>
               </div>
 
               {data.providers.length ? (
