@@ -65,7 +65,7 @@ function LiveMessage({ role, leaderName, live }) {
               <i />
               <i />
             </span>
-            {live.status || 'Thinking…'}
+            {live.status || 'Haan, check kar raha hoon…'}
           </span>
         )}
         {hasText && live.status ? <small className="soft stream-status">{live.status}</small> : null}
@@ -129,7 +129,7 @@ export default function PrivateLine({ role }) {
     setError(null);
     setDraft('');
     setExtra([]);
-    setLive({ status: 'Thinking…', text: '', actions: [], checks: null });
+    setLive({ status: 'Haan, check kar raha hoon…', text: '', actions: [], checks: null });
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -138,6 +138,8 @@ export default function PrivateLine({ role }) {
         onEvent: (event) => {
           if (event.type === 'accepted' && event.message) {
             setExtra((prev) => [...prev, event.message]);
+          } else if (event.type === 'ack') {
+            setLive((prev) => ({ ...(prev || { text: '', actions: [] }), status: event.text || 'Haan, check kar raha hoon…' }));
           } else if (event.type === 'status') {
             setLive((prev) => ({ ...(prev || { text: '', actions: [] }), status: event.text }));
           } else if (event.type === 'check') {
@@ -163,7 +165,10 @@ export default function PrivateLine({ role }) {
             }));
           } else if (event.type === 'message' && event.message) {
             setExtra((prev) => [...prev, event.message]);
-            setLive(null);
+            // Interim ack ("Haan, check kar raha hoon...") keeps the loading
+            // effect running until the final verified answer arrives.
+            if (!event.interim && !event.message.meta?.interim) setLive(null);
+            else setLive((prev) => ({ ...(prev || { text: '', actions: [] }), status: 'Check kar raha hoon…' }));
           } else if (event.type === 'error') {
             setError(event.message || 'The reply did not come through.');
           }
