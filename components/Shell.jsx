@@ -51,6 +51,7 @@ const NAV_ITEMS = [
       { section: 'Channels', href: '/comms', label: 'Company comms', icon: 'chat' },
       { href: '/talk/ceo', label: 'Talk to CEO', icon: 'chat' },
       { href: '/talk/manager', label: 'Talk to Manager', icon: 'chat' },
+      { href: '/talk/submanager', label: 'Talk to Sub-manager', icon: 'chat' },
       { section: 'Owner follow-up', href: '/inbox', label: 'Owner inbox', icon: 'mail' },
       { href: '/escalations', label: 'Escalations', icon: 'flag' },
     ],

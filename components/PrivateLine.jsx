@@ -51,7 +51,7 @@ function LiveMessage({ role, leaderName, live }) {
   return (
     <div className={`msg msg--${role} msg--live`} aria-live="polite">
       <div className="msg-head">
-        <strong>{leaderName || (role === 'ceo' ? 'CEO' : 'Manager')}</strong>
+        <strong>{leaderName || (role === 'ceo' ? 'CEO' : role === 'submanager' ? 'Sub-manager' : 'Manager')}</strong>
         <span>→ you</span>
         <span>· now</span>
       </div>
@@ -257,7 +257,7 @@ export default function PrivateLine({ role }) {
   return (
     <Page
       eyebrow="Private line"
-      title={isCeo ? 'Talk to the CEO' : 'Talk to the Manager'}
+      title={isCeo ? 'Talk to the CEO' : role === 'submanager' ? 'Talk to the Sub-manager' : 'Talk to the Manager'}
       subtitle={
         leader
           ? `Private between you and ${leader.name}. Replies arrive live in plain language; the leader reads the live database and can make safe changes for you.`
