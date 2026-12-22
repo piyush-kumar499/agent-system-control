@@ -35,7 +35,7 @@ export function inRange(value, range) {
   return Number.isNaN(time) ? true : time >= rangeStartMs(range);
 }
 
-export function useRangeStats(initial = 'total') {
+export function useRangeStats(initial = 'today') {
   const [range, setRange] = useState(initial);
   const [stats, setStats] = useState(null);
   useEffect(() => {
@@ -76,7 +76,7 @@ const SECTION_LABELS = {
 };
 
 export function RangeStatsBar({ sections = ['blogs', 'images', 'tasks'] }) {
-  const { range, setRange, stats } = useRangeStats('total');
+  const { range, setRange, stats } = useRangeStats('today');
   const chips = [];
   for (const section of sections) {
     if (section === 'spend') {
