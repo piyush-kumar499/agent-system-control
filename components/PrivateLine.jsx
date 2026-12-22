@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Card, Field, Notice, Page, State, relativeTime, useApi } from '@/components/Ui';
+import CheckReport, { applyCheckProgress } from '@/components/CheckReport';
 import { company, streamThread } from '@/lib/api';
 
 function ActionList({ actions }) {
@@ -32,11 +33,14 @@ function Message({ message }) {
       <div className="msg-head">
         <strong>{message.fromName || message.fromRole}</strong>
         <span>→ {message.toRole || 'everyone'}</span>
+        {message.meta?.followUp ? <Badge tone="good">Automatic follow-up</Badge> : null}
+        {message.meta?.interim ? <Badge tone="warn">Still working</Badge> : null}
         <span>· {relativeTime(message.createdAt)}</span>
       </div>
       <div className="msg-body">
         <span className="msg-text">{message.body}</span>
         <ActionList actions={message.meta?.actions} />
+        <CheckReport checks={message.meta?.checks} />
       </div>
     </div>
   );
@@ -65,6 +69,7 @@ function LiveMessage({ role, leaderName, live }) {
           </span>
         )}
         {hasText && live.status ? <small className="soft stream-status">{live.status}</small> : null}
+        <CheckReport checks={live.checks} />
         <ActionList actions={live.actions} />
       </div>
     </div>
@@ -85,6 +90,8 @@ export default function PrivateLine({ role }) {
   const [shareBusy, setShareBusy] = useState('');
   const abortRef = useRef(null);
   const scrollRef = useRef(null);
+  const busyRef = useRef(false);
+  const threadReloadRef = useRef(null);
 
   const leader = thread.data?.leader;
   const shares = thread.data?.shares || [];
@@ -96,9 +103,23 @@ export default function PrivateLine({ role }) {
   );
 
   useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+
+  threadReloadRef.current = thread.reload;
+
+  // Pick up automatic follow-ups when a check finishes after the stream closed.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!document.hidden && !busyRef.current) threadReloadRef.current?.();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, extra.length, live?.text, live?.status]);
+  }, [messages.length, extra.length, live?.text, live?.status, live?.checks]);
 
   const send = async () => {
     const text = draft.trim();
@@ -107,7 +128,7 @@ export default function PrivateLine({ role }) {
     setError(null);
     setDraft('');
     setExtra([]);
-    setLive({ status: 'Thinking…', text: '', actions: [] });
+    setLive({ status: 'Thinking…', text: '', actions: [], checks: null });
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -118,6 +139,16 @@ export default function PrivateLine({ role }) {
             setExtra((prev) => [...prev, event.message]);
           } else if (event.type === 'status') {
             setLive((prev) => ({ ...(prev || { text: '', actions: [] }), status: event.text }));
+          } else if (event.type === 'check') {
+            const label =
+              event.phase === 'start'
+                ? `Checking ${event.index}/${event.total}: ${event.check?.title || '…'}`
+                : `Checked ${event.index}/${event.total}: ${event.check?.title || ''}`;
+            setLive((prev) => ({
+              ...(prev || { text: '', actions: [] }),
+              status: label,
+              checks: applyCheckProgress(prev?.checks, event),
+            }));
           } else if (event.type === 'delta') {
             setLive((prev) => ({
               ...(prev || { actions: [] }),

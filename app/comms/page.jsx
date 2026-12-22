@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, Card, Notice, Page, State, relativeTime, useApi } from '@/components/Ui';
-import { company } from '@/lib/api';
+import CheckReport, { applyCheckProgress } from '@/components/CheckReport';
+import { company, streamComm } from '@/lib/api';
 
 const SOURCES = [
   { key: '', label: 'Everything' },
@@ -25,6 +26,10 @@ const SOURCE_TONE = {
 };
 
 const HANDLE_RE = /@[a-zA-Z][a-zA-Z0-9_]{2,23}/g;
+
+function escapeRx(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 function renderBody(body) {
   const parts = String(body || '').split(/(@[a-zA-Z][a-zA-Z0-9_]{2,23})/g);
@@ -51,6 +56,50 @@ function sourceLabel(key) {
   return SOURCES.find((entry) => entry.key === key)?.label || key;
 }
 
+function ActionList({ actions }) {
+  if (!actions?.length) return null;
+  return (
+    <ul className="msg-actions">
+      {actions.map((action, index) => (
+        <li key={`${action.action || 'action'}-${index}`} className={action.ok ? '' : 'is-bad'}>
+          {action.summary}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function LiveLeader({ role, state }) {
+  const hasText = Boolean(state.text);
+  return (
+    <article className={`comm-msg comm-msg--live comm-msg--${role}`} aria-live="polite">
+      <header className="comm-head">
+        <strong>{state.name || (role === 'ceo' ? 'CEO' : 'Manager')}</strong>
+        <Badge tone={roleTone(role)}>{role}</Badge>
+        <Badge tone="warn">live</Badge>
+        <span className="soft comm-time">now</span>
+      </header>
+      <div className="comm-body">
+        {hasText ? (
+          <span className="stream-caret">{state.text}</span>
+        ) : (
+          <span className="thinking" role="status">
+            <span className="typing" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            {state.status || 'Working…'}
+          </span>
+        )}
+      </div>
+      {hasText && state.status ? <small className="soft stream-status">{state.status}</small> : null}
+      <CheckReport checks={state.checks} />
+      <ActionList actions={state.actions} />
+    </article>
+  );
+}
+
 export default function CommsPage() {
   const channel = useApi(() => company.comms({ limit: 150 }), []);
   const [feedSource, setFeedSource] = useState('');
@@ -60,16 +109,19 @@ export default function CommsPage() {
   const [posting, setPosting] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [extra, setExtra] = useState([]);
+  const [live, setLive] = useState({});
 
   const channelReload = channel.reload;
   const feedReload = feed.reload;
+
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (!document.hidden) {
         channelReload();
         feedReload();
       }
-    }, 10_000);
+    }, 4000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -92,6 +144,68 @@ export default function CommsPage() {
     });
   }, [body, directory]);
 
+  const leaderTargetsPreview = useMemo(() => {
+    if (asId || !body.trim()) return [];
+    const candidates = directory.filter(
+      (row) => ['ceo', 'manager'].includes(row.role) && (row.status || 'active') === 'active',
+    );
+    if (!candidates.length) return [];
+    const lower = body.toLowerCase();
+    const hits = [];
+    for (const agent of candidates) {
+      const username = String(agent.username || '').toLowerCase();
+      const roleHit = new RegExp(`\\b${agent.role}\\b`, 'i').test(body);
+      const handleHit = Boolean(username) && lower.includes('@' + username);
+      const name = String(agent.name || '').toLowerCase();
+      const nameWords = name.split(/\s+/).filter((word) => word.length >= 3);
+      const nameHit =
+        Boolean(name) && (lower.includes(name) || nameWords.some((word) => new RegExp(`\\b${escapeRx(word)}\\b`, 'i').test(body)));
+      if (roleHit || handleHit || nameHit) hits.push(agent);
+    }
+    if (hits.length) {
+      return [...new Map(hits.map((row) => [row.id, row])).values()];
+    }
+    const checkIntent =
+      /\b(check|verify|test|audit|validate|diagnose|inspect|make sure|ensure|see if|find out if)\b/i.test(body) &&
+      /\b(functionality|functional|features?|system|app|platform|server|api|backend|frontend|database|everything|all|company|health|status|works?|working|pipeline|worker|services?)\b/i.test(
+        body,
+      );
+    const mentionsOther = mentions.some((entry) => entry.agent && !['ceo', 'manager'].includes(entry.agent.role));
+    if (checkIntent && !mentionsOther) {
+      const primary = candidates.find((row) => row.role === 'ceo') || candidates.find((row) => row.role === 'manager');
+      if (primary) return [primary];
+    }
+    return [];
+  }, [asId, body, directory, mentions]);
+
+  const allMessages = useMemo(() => {
+    const map = new Map();
+    for (const message of messages) if (message?.id) map.set(message.id, message);
+    for (const message of extra) if (message?.id) map.set(message.id, message);
+    return [...map.values()].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  }, [messages, extra]);
+
+  const appendExtra = (message) => {
+    if (!message?.id) return;
+    setExtra((prev) => {
+      if (prev.some((entry) => entry.id === message.id)) return prev;
+      return [...prev, message];
+    });
+  };
+
+  const updateLive = (role, updater) => {
+    const key = role || 'ceo';
+    setLive((prev) => {
+      const current = prev[key] || { name: '', status: 'Working…', text: '', actions: [], checks: null };
+      const next = updater(current);
+      if (!next) {
+        const { [key]: _removed, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [key]: next };
+    });
+  };
+
   const refreshAll = () => {
     channel.reload();
     feed.reload();
@@ -108,26 +222,104 @@ export default function CommsPage() {
     setPosting(true);
     setError('');
     setNotice('');
+    setExtra([]);
+    setLive({});
+    let liveNames = [];
+    let liveChecks = null;
     try {
-      const result = await company.postComm({ body: text, ...(asId ? { authorId: asId } : {}) });
-      const routed = (result.message?.mentions || []).filter((m) => m.agentId && m.taskId);
-      setNotice(
-        routed.length
-          ? 'Posted. ' +
-              routed.length +
-              ' agent' +
-              (routed.length === 1 ? '' : 's') +
-              ' mentioned and queued: ' +
-              routed.map((m) => m.name || m.username).join(', ') +
-              '.'
-          : 'Posted to the company channel.',
+      const result = await streamComm(
+        { body: text, ...(asId ? { authorId: asId } : {}) },
+        {
+          onEvent: (ev) => {
+            if (ev.type === 'accepted' && ev.message) {
+              appendExtra(ev.message);
+            } else if (ev.type === 'leader') {
+              const role = ev.role || 'ceo';
+              const name = ev.leader?.name || (role === 'ceo' ? 'CEO' : 'Manager');
+              if (!liveNames.includes(name)) liveNames = [...liveNames, name];
+              updateLive(role, () => ({
+                name,
+                status: 'Working…',
+                text: '',
+                actions: [],
+                checks: null,
+              }));
+            } else if (ev.type === 'status') {
+              updateLive(ev.role, (prev) => ({ ...prev, status: ev.text }));
+            } else if (ev.type === 'check') {
+              const role = ev.role || 'ceo';
+              const label =
+                ev.phase === 'start'
+                  ? `Checking ${ev.index}/${ev.total}: ${ev.check?.title || '…'}`
+                  : `Checked ${ev.index}/${ev.total}: ${ev.check?.title || ''}`;
+              updateLive(role, (prev) => ({
+                ...prev,
+                status: label,
+                checks: applyCheckProgress(prev.checks, ev),
+              }));
+            } else if (ev.type === 'delta') {
+              updateLive(ev.role, (prev) => ({
+                ...prev,
+                status: null,
+                text: `${prev.text || ''}${ev.text || ''}`,
+              }));
+            } else if (ev.type === 'action' && ev.result) {
+              updateLive(ev.role, (prev) => ({
+                ...prev,
+                actions: [...(prev.actions || []), ev.result],
+              }));
+            } else if (ev.type === 'message' && ev.message) {
+              appendExtra(ev.message);
+              if (ev.interim) {
+                updateLive(ev.role, (prev) => ({
+                  ...prev,
+                  status: 'Still running the server checks…',
+                }));
+              } else {
+                if (ev.checks) liveChecks = ev.checks;
+                updateLive(ev.role, () => null);
+              }
+            } else if (ev.type === 'error') {
+              setError(ev.message || 'The channel reply did not come through.');
+              if (ev.role) updateLive(ev.role, () => null);
+            }
+          },
+        },
       );
+      if (!result.streamed) {
+        const routed = (result.data?.message?.mentions || []).filter((m) => m.agentId && m.taskId);
+        setNotice(
+          routed.length
+            ? 'Posted. ' +
+                routed.length +
+                ' agent' +
+                (routed.length === 1 ? '' : 's') +
+                ' mentioned and queued: ' +
+                routed.map((m) => m.name || m.username).join(', ') +
+                '.'
+            : 'Posted to the company channel.',
+        );
+      } else if (liveChecks) {
+        setNotice(
+          `Posted. ${liveNames.length ? liveNames.join(' and ') + ' answered' : 'The leader answered'} live with ${liveChecks.summary?.total || 0} verified server checks.`,
+        );
+      } else {
+        setNotice(
+          `Posted. ${liveNames.length ? liveNames.join(' and ') + ' answered' : 'The leader answered'} live in the channel.`,
+        );
+      }
       setBody('');
-      await Promise.all([channel.reload(), feed.reload()]);
     } catch (err) {
-      setError(err?.message || 'Could not post the message.');
+      if (err?.name !== 'AbortError') setError(err?.message || 'Could not post the message.');
     } finally {
       setPosting(false);
+      setLive({});
+      try {
+        await Promise.all([channel.reload(), feed.reload()]);
+      } catch {
+        // The message and any follow-up are still persisted; polling will pick them up.
+      }
+      setExtra([]);
     }
   };
 
@@ -149,12 +341,12 @@ export default function CommsPage() {
         <div className="comms-layout">
           <Card
             title="Global channel"
-            subtitle="Everyone sees every message. Mention @username to route an instruction task to that agent and notify them."
+            subtitle="Everyone sees every message. Mention @username to route an instruction task to an agent and notify them."
           >
             <State loading={channel.loading} error={channel.error} onRetry={channel.reload}>
-              {messages.length ? (
+              {allMessages.length || Object.keys(live).length ? (
                 <div className="comm-stream" aria-live="polite">
-                  {messages.map((message) => (
+                  {allMessages.map((message) => (
                     <article
                       key={message.id}
                       className={'comm-msg' + (message.authorRole === 'owner' ? ' comm-msg--owner' : '')}
@@ -162,27 +354,43 @@ export default function CommsPage() {
                       <header className="comm-head">
                         <strong>{message.authorName || 'Owner'}</strong>
                         <Badge tone={roleTone(message.authorRole)}>{message.authorRole || 'owner'}</Badge>
+                        {message.meta?.followUp ? <Badge tone="good">Automatic follow-up</Badge> : null}
+                        {message.meta?.interim ? <Badge tone="warn">Still working</Badge> : null}
                         <span className="soft comm-time">{relativeTime(message.createdAt)}</span>
                       </header>
                       <p className="comm-body">{renderBody(message.body)}</p>
+                      {message.meta?.actions?.length ? <ActionList actions={message.meta.actions} /> : null}
+                      <CheckReport checks={message.meta?.checks} />
                       {message.mentions?.length ? (
                         <div className="comm-mentions">
-                          {message.mentions.map((mention, index) => (
-                            <span className="comm-mention-pill" key={(mention.agentId || mention.username || index) + '-' + index}>
-                              <Badge tone={mention.taskId ? 'good' : 'warn'}>
-                                @{mention.username || 'unknown'}
-                                {mention.name && mention.name !== mention.username ? ' · ' + mention.name : ''}
-                              </Badge>
-                              {mention.taskId ? (
-                                <span className="comm-task-ref">task queued</span>
-                              ) : (
-                                <span className="comm-task-ref soft">not an agent</span>
-                              )}
-                            </span>
-                          ))}
+                          {message.mentions.map((mention, index) => {
+                            const isLeaderMention =
+                              mention.leader || ['ceo', 'manager'].includes(mention.role);
+                            return (
+                              <span
+                                className="comm-mention-pill"
+                                key={(mention.agentId || mention.username || index) + '-' + index}
+                              >
+                                <Badge tone={mention.taskId ? 'good' : 'warn'}>
+                                  @{mention.username || 'unknown'}
+                                  {mention.name && mention.name !== mention.username ? ' · ' + mention.name : ''}
+                                </Badge>
+                                {mention.taskId ? (
+                                  <span className="comm-task-ref">task queued</span>
+                                ) : isLeaderMention ? (
+                                  <span className="comm-task-ref comm-task-ref--leader">leader answers live</span>
+                                ) : (
+                                  <span className="comm-task-ref soft">not an agent</span>
+                                )}
+                              </span>
+                            );
+                          })}
                         </div>
                       ) : null}
                     </article>
+                  ))}
+                  {Object.entries(live).map(([role, state]) => (
+                    <LiveLeader key={role} role={role} state={state} />
                   ))}
                 </div>
               ) : (
@@ -206,22 +414,41 @@ export default function CommsPage() {
                 <textarea
                   value={body}
                   onChange={(event) => setBody(event.target.value)}
-                  placeholder="Write to the whole company or mention an agent, e.g. @maya_writes please review the latest draft..."
+                  placeholder="Write to the whole company, address the CEO/Manager for a live answered check, or mention an agent, e.g. @maya_writes please review the latest draft..."
                   maxLength={4000}
                   rows={3}
                 />
-                {mentions.length ? (
+                {mentions.length || leaderTargetsPreview.length ? (
                   <div className="comm-preview">
-                    {mentions.map((entry) => (
-                      <Badge key={entry.handle} tone={entry.agent ? 'good' : 'warn'}>
-                        @{entry.handle}
-                        {entry.agent ? ' → ' + entry.agent.name + ' (instruction task)' : ' — no agent with that username'}
-                      </Badge>
-                    ))}
+                    {mentions.map((entry) => {
+                      const isLeader = entry.agent && ['ceo', 'manager'].includes(entry.agent.role);
+                      return (
+                        <Badge key={entry.handle} tone={entry.agent ? (isLeader ? 'warn' : 'good') : 'warn'}>
+                          @{entry.handle}
+                          {entry.agent
+                            ? isLeader
+                              ? ' -> ' + entry.agent.name + ' (leader answers live in the channel)'
+                              : ' -> ' + entry.agent.name + ' (instruction task)'
+                            : ' — no agent with that username'}
+                        </Badge>
+                      );
+                    })}
+                    {leaderTargetsPreview
+                      .filter(
+                        (agent) =>
+                          !mentions.some((entry) => entry.agent && entry.agent.id === agent.id),
+                      )
+                      .map((agent) => (
+                        <Badge key={'leader-' + agent.id} tone="warn">
+                          {agent.name || agent.role} ({agent.role}) will answer live in the channel
+                        </Badge>
+                      ))}
                   </div>
                 ) : null}
                 <div className="composer-hint soft">
-                  Mentions store the agent id, not the handle, so renaming an agent never breaks a task. Each mention creates an instruction task and an in-app notification.
+                  Mentions store the agent id, not the handle, so renaming an agent never breaks a task. Addressing the CEO or
+                  Manager (role, name or @handle) runs real server checks and posts their verified answer in the channel
+                  automatically.
                 </div>
                 <div className="comm-submit">
                   <button type="submit" className="btn" disabled={posting}>

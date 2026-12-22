@@ -1793,3 +1793,91 @@
   .work-controls-limits .field { flex: 1 1 140px; }
   .work-controls-limits .field input { width: 100%; }
 }
+
+/* -- Verified server checks (private talk and company comms) -------------- */
+.check-report {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: #f8f9fc;
+}
+.check-report-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.check-report-head strong { font-size: 12.5px; }
+.check-counts { font-size: 11px; }
+.check-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+.check-bar span {
+  display: block;
+  height: 100%;
+  background: var(--ui-brand, #5b5bf5);
+  transition: width 0.2s ease;
+}
+.check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.check-item {
+  padding: 6px 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: #fff;
+}
+.check-item--fail { border-color: rgba(225, 29, 72, 0.28); }
+.check-item--warn, .check-item--blocked { border-color: rgba(245, 158, 11, 0.3); }
+.check-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.check-ms { margin-left: auto; font-size: 10.5px; }
+.check-detail {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ui-ink-2);
+  overflow-wrap: anywhere;
+}
+.check-evidence {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ui-muted);
+  list-style: disc;
+}
+.check-evidence li { overflow-wrap: anywhere; }
+.check-running {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--ui-muted);
+}
+.comm-msg--live {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: #fffdf7;
+}
+.comm-task-ref--leader { color: #b45309; }
