@@ -162,9 +162,11 @@ function AgentCard({ person, teams, providers, models, imageProviders, usage, se
           </small>
         </span>
       </div>
-      <div className="row-actions">
+      <div className="agent-badges">
         <StatusBadge status={person.status} />
         {person.providerId ? <Badge tone="good">Model set</Badge> : <Badge tone="warn">No model yet</Badge>}
+      </div>
+      <div className="row-actions">
         <button
           type="button"
           className="btn btn-quiet btn-sm"

@@ -298,6 +298,12 @@ export default function TracesPage() {
                 valueKey="value"
                 color={(value, point) => (Number(point?.errors || 0) > 0 ? '#e11d48' : '#5b5bf5')}
                 label="Recent cycle durations"
+                formatTick={(value) => {
+                  const n = Number(value);
+                  if (!Number.isFinite(n) || n <= 0) return '0';
+                  if (n < 60_000) return `${Math.round(n / 1000)}s`;
+                  return `${Math.round(n / 60_000)}m`;
+                }}
                 formatValue={(value, point) => `${formatDuration(value)} · ${point?.calls ?? 0} calls · ${point?.errors ?? 0} errors`}
                 formatX={(point) => stepTime(point.at).slice(0, 5)}
                 emptyText="No cycles yet"

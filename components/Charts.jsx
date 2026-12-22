@@ -16,6 +16,7 @@ function formatTick(value, formatter) {
   const n = Number(value);
   if (!Number.isFinite(n)) return '';
   if (Math.abs(n) >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  if (Math.abs(n) < 0.1 && n !== 0) return n.toFixed(3);
   if (Math.abs(n) < 1 && n !== 0) return n.toFixed(2);
   return Math.round(n).toString();
 }

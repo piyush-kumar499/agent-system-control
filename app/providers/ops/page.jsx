@@ -235,6 +235,12 @@ export default function ProviderOpsPage() {
                     valueKey="avgLatencyMs"
                     color="#5b5bf5"
                     label="Average provider latency over the last 24 hours"
+                    formatTick={(value) => {
+                      const n = Number(value);
+                      if (!Number.isFinite(n) || n <= 0) return '0';
+                      if (n < 1000) return `${Math.round(n)}ms`;
+                      return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}s`;
+                    }}
                     formatValue={(value) => formatMs(value)}
                     formatX={(point) => timelineTime(point.at)}
                     emptyText="No latency data yet"
