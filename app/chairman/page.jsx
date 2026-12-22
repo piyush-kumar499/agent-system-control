@@ -31,7 +31,9 @@ export default function ChairmanPage() {
     try {
       await company.setChairmanPassword(password);
       setPassword('');
-      setMessage('Chairman password set. Mitra can now sign in as Chairman with the email above.');
+      setMessage(
+        'Chairman password set. Any existing Chairman sign-in has been signed out; Mitra can now sign in as Chairman with the email above and the new password.',
+      );
       info.reload?.();
     } catch (err) {
       setError(err);
@@ -49,7 +51,7 @@ export default function ChairmanPage() {
       const result = await company.setChairmanEmail(email.trim());
       setEmail('');
       setEmailMessage(
-        `Chairman email changed to ${result.email}. Mitra can now sign in with this email and the same password.`,
+        `Chairman email changed to ${result.email}. Any existing Chairman sign-in has been signed out; Mitra can now sign in with this email and the same password.`,
       );
       info.reload?.();
     } catch (err) {
