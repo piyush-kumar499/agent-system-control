@@ -105,8 +105,12 @@ function AgentCard({ person, teams, providers, models, imageProviders, usage, se
     setMessage(null);
     try {
       await company.updatePerson(person.id, {
-        providerId: draft.providerId || null,
-        modelId: draft.modelId || null,
+        // Image agents are bound to their own provider (one agent per
+        // provider, auto-created) — no provider/model selection for them,
+        // and saving must never overwrite that binding.
+        ...(imageAgent
+          ? {}
+          : { providerId: draft.providerId || null, modelId: draft.modelId || null }),
         status: draft.status,
         tokenCap: Math.max(0, Math.round(Number(draft.tokenCap) || 0)),
       });
@@ -239,40 +243,42 @@ function AgentCard({ person, teams, providers, models, imageProviders, usage, se
 
       {open ? (
         <div style={{ borderTop: '1px solid var(--ui-line)', paddingTop: 12, marginTop: 4 }}>
-          <Field label="Provider">
-            <select
-              value={draft.providerId}
-              onChange={(e) => setDraft({ ...draft, providerId: e.target.value, modelId: '' })}
-            >
-              <option value="">— none —</option>
-              {providerChoices.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field
-            label="Model"
-            hint={
-              imageAgent
-                ? 'Image model from the Image generation tab. Chat assignment skips this agent.'
-                : 'Only chat-capable models under the chosen provider.'
-            }
-          >
-            <select
-              value={draft.modelId}
-              onChange={(e) => setDraft({ ...draft, modelId: e.target.value })}
-              disabled={!draft.providerId}
-            >
-              <option value="">— none —</option>
-              {modelsForProvider.map((m) => (
-                <option key={m.id} value={m.modelId}>
-                  {m.modelId}
-                </option>
-              ))}
-            </select>
-          </Field>
+          {imageAgent ? (
+            <p className="soft" style={{ fontSize: 12, margin: '0 0 12px' }}>
+              Image agent — bound to its own provider automatically (one agent per provider).
+              Add or remove providers on the Providers page; this agent follows.
+            </p>
+          ) : (
+            <>
+              <Field label="Provider">
+                <select
+                  value={draft.providerId}
+                  onChange={(e) => setDraft({ ...draft, providerId: e.target.value, modelId: '' })}
+                >
+                  <option value="">— none —</option>
+                  {providerChoices.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Model" hint="Only chat-capable models under the chosen provider.">
+                <select
+                  value={draft.modelId}
+                  onChange={(e) => setDraft({ ...draft, modelId: e.target.value })}
+                  disabled={!draft.providerId}
+                >
+                  <option value="">— none —</option>
+                  {modelsForProvider.map((m) => (
+                    <option key={m.id} value={m.modelId}>
+                      {m.modelId}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </>
+          )}
           <Field label="Status">
             <select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
               <option value="active">Active</option>
@@ -420,21 +426,15 @@ export default function AgentsPage() {
   };
 
   const allModels = useMemo(() => (providers.data || []).flatMap((p) => p.models), [providers.data]);
-  const bulkProviders = useMemo(
-    () => [...(providers.data || []), ...(imageProviders.data || [])],
-    [providers.data, imageProviders.data],
-  );  const bulkImageProvider = useMemo(
-    () => (imageProviders.data || []).find((p) => p.id === bulkDraft.providerId),
-    [imageProviders.data, bulkDraft.providerId],
-  );
+  // Bulk assignment is for chat agents only: image agents are bound to
+  // their own provider automatically, so image providers never appear here.
+  const bulkProviders = providers.data || [];
   const bulkModels = useMemo(
     () =>
-      bulkImageProvider
-        ? (bulkImageProvider.models || []).filter((m) => !m.isPaid || bulkImageProvider.paidEnabled)
-        : (providers.data || [])
-            .filter((p) => p.id === bulkDraft.providerId)
-            .flatMap((p) => (p.models || []).filter((m) => isChat(m) && (!m.isPaid || p.paidEnabled))),
-    [providers.data, bulkImageProvider, bulkDraft.providerId],
+      (providers.data || [])
+        .filter((p) => p.id === bulkDraft.providerId)
+        .flatMap((p) => (p.models || []).filter((m) => isChat(m) && (!m.isPaid || p.paidEnabled))),
+    [providers.data, bulkDraft.providerId],
   );
   const agents = useMemo(
     () => (people.data || []).filter((p) => p.role === 'agent'),
@@ -503,8 +503,16 @@ export default function AgentsPage() {
     setBulkMessage(null);
     setBulkError(null);
     try {
+      const teamById = new Map((teams.data || []).map((team) => [team.id, team]));
+      const chatAgentIds = [...selected].filter(
+        (id) => !isImageTeam(teamById.get(agents.find((a) => a.id === id)?.teamId)),
+      );
+      if (!chatAgentIds.length) {
+        setBulkError('Image agents follow their own provider automatically — nothing to assign.');
+        return;
+      }
       const result = await company.bulkModel({
-        agentIds: [...selected],
+        agentIds: chatAgentIds,
         providerId: bulkDraft.providerId,
         modelId: bulkDraft.modelId,
       });
@@ -630,7 +638,6 @@ export default function AgentsPage() {
                       {bulkProviders.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
-                          {bulkImageProvider?.id === p.id ? ' (image)' : ''}
                         </option>
                       ))}
                     </select>
