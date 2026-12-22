@@ -125,6 +125,30 @@ export default function BlogsPage() {
             <a className="btn btn-ghost" href="/editorial">
               Editorial board
             </a>
+            <button
+              type="button"
+              className="btn btn-quiet"
+              disabled={busy === 'backfill'}
+              onClick={async () => {
+                setBusy('backfill');
+                setError(null);
+                try {
+                  const r = await company.backfillBlogImages();
+                  setNotice(
+                    `Old blog images moved to Edulari B2: ${r.migrated || 0} done` +
+                      `${r.failed ? `, ${r.failed} failed (will retry)` : ''}` +
+                      `, ${r.remaining || 0} still on the agent server.` +
+                      `${r.remaining ? ' Press again to continue.' : ' All blogs are independent now.'}`,
+                  );
+                } catch (e) {
+                  setError(String(e?.message || e));
+                } finally {
+                  setBusy('');
+                }
+              }}
+            >
+              {busy === 'backfill' ? 'Moving images…' : 'Move old blog images to B2'}
+            </button>
             <button type="button" className="btn btn-quiet" onClick={blogs.reload} disabled={blogs.loading}>
               {blogs.loading ? 'Checking Edulari…' : 'Refresh'}
             </button>
