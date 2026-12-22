@@ -57,6 +57,7 @@ export default function BlogsPage() {
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
 
+  const analysis = useApi(() => company.blogAnalysis(), []);
   const blogs = useApi(
     () => company.blogs({ status: filter, search, sync: filter !== 'deleted' }),
     [filter, search],
@@ -138,6 +139,30 @@ export default function BlogsPage() {
             </div>
           ))}
         </div>
+
+
+        {analysis.data?.report ? (
+          <Card
+            title="Blog Analysis team"
+            subtitle={`${analysis.data.members?.length || 0} analysts · published blogs ka analysis · ${analysis.data.report.date}`}
+            actions={
+              <button type="button" className="btn btn-quiet btn-sm" onClick={async () => { await company.runBlogAnalysis(); analysis.reload(); }}>
+                Analyse now
+              </button>
+            }
+          >
+            <p className="soft" style={{ fontSize: 13 }}>{analysis.data.report.guidance}</p>
+            <div className="ops-policy">
+              {(analysis.data.report.categories || []).slice(0, 6).map((row) => (
+                <div key={row.category}>
+                  <span>{row.category}</span>
+                  <strong>{row.published} published · SEO {row.avgSeoScore} · {row.held} held</strong>
+                </div>
+              ))}
+            </div>
+            <p className="soft" style={{ fontSize: 12 }}>{analysis.data.report.note}</p>
+          </Card>
+        ) : null}
 
         {notice ? <Notice tone="ok">{notice}</Notice> : null}
         {error ? <Notice tone="bad">{error}</Notice> : null}
