@@ -569,6 +569,37 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
                   {cap.maxAgents != null ? ` (limit ${cap.maxAgents}, approx 1M tokens/agent/day)` : ''}
                   {cap.estimated ? ' · includes estimated counts (provider omitted usage)' : ''}
                 </small>
+                <small>
+                  Simultaneous capacity: {cap.keys.length} key{cap.keys.length === 1 ? '' : 's'} ×{' '}
+                  {cap.concurrencyPerKey || provider.concurrencyPerKey || 1} per key ={' '}
+                  {cap.totalConcurrency ?? cap.keys.length * (cap.concurrencyPerKey || provider.concurrencyPerKey || 1)}{' '}
+                  requests at once
+                  {cap.inFlight ? ` · ${cap.inFlight} running` : ''}
+                  {cap.queue?.waiting ? ` · ${cap.queue.waiting} waiting in queue` : ''}
+                  {' · '}
+                  {cap.concurrencyStatus === 'checking' || cap.queue?.checking
+                    ? 'capacity check running…'
+                    : cap.concurrencyStatus === 'ok'
+                      ? 'capacity tested automatically'
+                      : cap.concurrencyStatus === 'failed'
+                        ? 'capacity check failed — safe default 1 per key'
+                        : 'capacity not tested yet — safe default 1 per key'}
+                  {cap.concurrencyError ? ` (${cap.concurrencyError})` : ''}
+                </small>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy === 'concurrency' || cap.concurrencyStatus === 'checking' || cap.queue?.checking}
+                  onClick={() =>
+                    act('concurrency', async () => {
+                      const result = await company.checkProviderConcurrency(provider.id);
+                      if (result?.skipped) return 'Capacity check skipped — add a usable key and chat model first';
+                      return `Capacity checked: ${result.concurrencyPerKey || 1} simultaneous request(s) per key`;
+                    })
+                  }
+                >
+                  {busy === 'concurrency' ? 'Checking…' : 'Recheck capacity'}
+                </button>
               </div>
               {!cap.unlimited ? (
                 <div className={`cap-bar${capPct >= 100 ? ' is-full' : capPct >= 80 ? ' is-warn' : ''}`}>
@@ -1112,7 +1143,7 @@ export default function ProvidersPage() {
           <div className="prov-stat">
             <span className="prov-stat-label">API keys</span>
             <strong className="prov-stat-value">{totalKeys}</strong>
-            <span className="prov-stat-note">rotating keys · one request each</span>
+            <span className="prov-stat-note">queue manager · keys × tested per-key capacity</span>
           </div>
           <div className="prov-stat">
             <span className="prov-stat-label">Total daily capacity</span>
