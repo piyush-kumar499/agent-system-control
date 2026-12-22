@@ -564,6 +564,9 @@ function ProviderBlock({ provider, cap, onChanged, onTestProvider }) {
                 </strong>
                 <small>
                   {cap.keys.length} key{cap.keys.length === 1 ? '' : 's'} · {cap.openKeys} open
+                  {' · '}
+                  {cap.assignedAgents ?? 0} agent{(cap.assignedAgents ?? 0) === 1 ? '' : 's'} on this provider
+                  {cap.maxAgents != null ? ` (limit ${cap.maxAgents}, approx 1M tokens/agent/day)` : ''}
                   {cap.estimated ? ' · includes estimated counts (provider omitted usage)' : ''}
                 </small>
               </div>
@@ -1110,6 +1113,18 @@ export default function ProvidersPage() {
             <span className="prov-stat-label">API keys</span>
             <strong className="prov-stat-value">{totalKeys}</strong>
             <span className="prov-stat-note">rotating keys · one request each</span>
+          </div>
+          <div className="prov-stat">
+            <span className="prov-stat-label">Total daily capacity</span>
+            <strong className="prov-stat-value">
+              {capacity.data?.unlimited ? 'unlimited' : tokens(capacity.data?.totalCapacity || 0)}
+            </strong>
+            <span className="prov-stat-note">all providers combined, per day</span>
+          </div>
+          <div className="prov-stat">
+            <span className="prov-stat-label">Per agent share</span>
+            <strong className="prov-stat-value">{tokens(capacity.data?.defaultAllowance || 0)}</strong>
+            <span className="prov-stat-note">approx tokens/agent/day, divided by provider limit</span>
           </div>
           <div className="prov-stat">
             <span className="prov-stat-label">Models</span>
