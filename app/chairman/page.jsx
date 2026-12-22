@@ -10,7 +10,7 @@ import { company } from '@/lib/api';
  * Not an agent. The Chairman can run the whole company day to day —
  * talk to CEO/Manager/Sub-managers, give orders, set caps, see reports
  * and approvals — but providers/keys and owner-level decisions stay
- * with the Owner. Only the Owner sets the Chairman password here.
+ * with the Owner. Only the Owner sets the Chairman email/password here.
  */
 export default function ChairmanPage() {
   const info = useApi(() => company.chairman(), []);
@@ -18,6 +18,10 @@ export default function ChairmanPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
+  const [email, setEmail] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailMessage, setEmailMessage] = useState(null);
+  const [emailError, setEmailError] = useState(null);
 
   const save = async (event) => {
     event.preventDefault();
@@ -27,12 +31,31 @@ export default function ChairmanPage() {
     try {
       await company.setChairmanPassword(password);
       setPassword('');
-      setMessage('Chairman password set. Mitra can now sign in as Chairman with the email below.');
+      setMessage('Chairman password set. Mitra can now sign in as Chairman with the email above.');
       info.reload?.();
     } catch (err) {
       setError(err);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const saveEmail = async (event) => {
+    event.preventDefault();
+    setEmailBusy(true);
+    setEmailMessage(null);
+    setEmailError(null);
+    try {
+      const result = await company.setChairmanEmail(email.trim());
+      setEmail('');
+      setEmailMessage(
+        `Chairman email changed to ${result.email}. Mitra can now sign in with this email and the same password.`,
+      );
+      info.reload?.();
+    } catch (err) {
+      setEmailError(err);
+    } finally {
+      setEmailBusy(false);
     }
   };
 
@@ -80,6 +103,31 @@ export default function ChairmanPage() {
               </Card>
 
               {isOwner ? (
+                <>
+                <Card
+                  title="Change Chairman email"
+                  subtitle="Owner only. The password stays the same; the old email will stop working."
+                >
+                  <form onSubmit={saveEmail}>
+                    <label className="field">
+                      <span>New Chairman sign-in email</span>
+                      <input
+                        type="email"
+                        autoComplete="off"
+                        placeholder={data.email}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                      />
+                    </label>
+                    {emailMessage ? <Notice>{emailMessage}</Notice> : null}
+                    {emailError ? <p className="error">{emailError.message}</p> : null}
+                    <button type="submit" className="btn" disabled={emailBusy}>
+                      {emailBusy ? 'Saving…' : 'Change Chairman email'}
+                    </button>
+                  </form>
+                </Card>
+
                 <Card
                   title="Set Chairman password"
                   subtitle="Owner only. Stored hashed on the server; never shown again."
@@ -103,8 +151,9 @@ export default function ChairmanPage() {
                     </button>
                   </form>
                 </Card>
+                </>
               ) : (
-                <Notice>Only the Owner can set or change the Chairman password.</Notice>
+                <Notice>Only the Owner can change the Chairman email or password.</Notice>
               )}
             </>
           ) : null}
