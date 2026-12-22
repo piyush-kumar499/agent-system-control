@@ -92,6 +92,7 @@ export default function PrivateLine({ role }) {
   const scrollRef = useRef(null);
   const busyRef = useRef(false);
   const threadReloadRef = useRef(null);
+  const inputRef = useRef(null);
 
   const leader = thread.data?.leader;
   const shares = thread.data?.shares || [];
@@ -240,13 +241,21 @@ export default function PrivateLine({ role }) {
     return share.granteeRole;
   };
 
+  const suggestions = [
+    "What's the status of all work right now?",
+    'How many blogs are published and which are held by SEO?',
+    'What did we spend this month and who spent the most?',
+    'Which agents are paused or failing, and why?',
+    'Check functionality of the whole system',
+  ];
+
   return (
     <Page
       eyebrow="Private line"
       title={isCeo ? 'Talk to the CEO' : 'Talk to the Manager'}
       subtitle={
         leader
-          ? `Private between you and ${leader.name}. Replies arrive live in plain language, and the leader can make safe changes for you.`
+          ? `Private between you and ${leader.name}. Replies arrive live in plain language; the leader reads the live database and can make safe changes for you.`
           : `Private between you and the ${isCeo ? 'CEO' : 'Manager'}.`
       }
       actions={
@@ -281,6 +290,7 @@ export default function PrivateLine({ role }) {
             </div>
             <div className="composer">
               <textarea
+                ref={inputRef}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
@@ -300,6 +310,22 @@ export default function PrivateLine({ role }) {
               <button type="button" className="btn" onClick={send} disabled={busy || !draft.trim()}>
                 {busy ? 'Thinking…' : 'Send'}
               </button>
+            </div>
+            <div className="talk-suggestions" aria-label="Suggested questions">
+              {suggestions.map((text) => (
+                <button
+                  key={text}
+                  type="button"
+                  className="talk-chip"
+                  disabled={busy}
+                  onClick={() => {
+                    setDraft(text);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {text}
+                </button>
+              ))}
             </div>
             <p className="soft composer-hint">Enter sends · Shift + Enter adds a new line</p>
             <Notice tone="bad">{error}</Notice>
@@ -407,6 +433,13 @@ export default function PrivateLine({ role }) {
                 <span className="listing-main">
                   <strong>Settings</strong>
                   <small>SEO score floor, research quota, autonomy, auto-publish and task window.</small>
+                </span>
+                <Badge tone="good">Allowed</Badge>
+              </li>
+              <li>
+                <span className="listing-main">
+                  <strong>Live database</strong>
+                  <small>Reads agents, teams, tasks, blogs, courses, research, images, providers, spend, alerts and comms directly, so answers use real names and numbers.</small>
                 </span>
                 <Badge tone="good">Allowed</Badge>
               </li>
