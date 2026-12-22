@@ -47,7 +47,7 @@ export default function LoginPage() {
           </span>
         </div>
         <h1>Sign in</h1>
-        <p>Owner access only. The company keeps working while you are away.</p>
+        <p>Owner and Chairman access. The company keeps working while you are away.</p>
 
         <label className="field">
           <span>Email</span>
